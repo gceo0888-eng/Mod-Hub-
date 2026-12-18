@@ -113,8 +113,8 @@
 
   function getButtonLabel(app) {
     if (isPaidApp(app)) return app.price;
-    if (app.brew || app.downloadUrl || app.installCommand) return "Get";
-    return "View";
+    if (app.brew || app.downloadUrl || app.installCommand) return "GET";
+    return "VIEW";
   }
 
   function appRow(app) {
@@ -618,22 +618,32 @@
     const tabs = $$(".tab-item");
     const pill = $("#tabPill");
     let activeTab = null;
+    const catIds = (data && data.categories || []).map(c => c.id);
+    // Prefer explicit main tabs; category pages light up Categories; detail keeps previous tab
+    let want = currentView;
+    if (catIds.includes(currentView)) want = "categories";
+    if (!["discover", "categories", "search", "saved"].includes(want)) want = "discover";
+
     tabs.forEach(t => {
-      const isActive = t.dataset.tab === currentView;
-      t.classList.toggle("active", isActive);
-      if (isActive) activeTab = t;
+      const on = t.dataset.tab === want;
+      t.classList.toggle("active", on);
+      if (on) activeTab = t;
     });
-    if (pill && activeTab) {
+    if (!activeTab && tabs[0]) {
+      tabs[0].classList.add("active");
+      activeTab = tabs[0];
+    }
+    requestAnimationFrame(() => {
+      if (!pill || !activeTab) return;
       const dock = $("#bottomToolbar");
+      if (!dock) return;
       const dockRect = dock.getBoundingClientRect();
       const tabRect = activeTab.getBoundingClientRect();
-      const left = tabRect.left - dockRect.left;
-      const top = tabRect.top - dockRect.top;
       pill.style.width = tabRect.width + "px";
       pill.style.height = tabRect.height + "px";
-      pill.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+      pill.style.transform = `translate3d(${tabRect.left - dockRect.left}px, ${tabRect.top - dockRect.top}px, 0)`;
       pill.classList.add("ready");
-    }
+    });
   }
   function openProfileModal() {
     const overlay = $("#modalOverlay"), modal = $("#modal");
@@ -720,6 +730,7 @@
     bindSearch();
     bindKeyboard();
     bindNewNavigation();
+    window.addEventListener("resize", () => updateTabs());
     updateProfileAvatar();
     requestAnimationFrame(() => requestAnimationFrame(updateTabs));
   }
