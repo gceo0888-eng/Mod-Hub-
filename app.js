@@ -1,810 +1,1019 @@
+/* AppVerse — App Store iOS (Liquid Glass). Vanilla JS, tanpa build step. */
+
 (function () {
-  var saved = localStorage.getItem("theme");
-  if (!saved) saved = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  var saved = null;
+  try { saved = localStorage.getItem("theme"); } catch (e) {}
+  if (!saved) saved = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", saved);
 })();
 
 (function () {
   "use strict";
 
+  /* ------------------------------------------------------------------ *
+   * State
+   * ------------------------------------------------------------------ */
+  const TABS = ["discover", "categories", "search", "saved"];
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   let data = null;
   let currentView = "discover";
   let currentApp = null;
   let searchQuery = "";
-  const savedApps = new Set(JSON.parse(localStorage.getItem("savedApps") || "[]"));
-  const profile = JSON.parse(localStorage.getItem("appProfile") || '{"name":"Guest User","handle":"@guest"}');
-  const categoryIcons = { video:"▶", foto:"▧", sosmed:"◎", game:"⌘", tools:"⚙" };
+  let renderedHash = "#/";
+  let navDepth = 0;
+  let selfPop = false;
+  let carouselTimer = null;
+  let focusSearchNext = false;
+  let modalTimer = null;
+  let toastTimer = null;
+  let profileDirty = false;
+  let lastScrollY = 0;
+  let scrollRaf = 0;
+  const scrollMemo = {};
+
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  };
+  function readJSON(k, fallback) {
+    try { const raw = store.get(k); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
+  }
+
+  const savedApps = new Set(readJSON("savedApps", []));
+  const profile = Object.assign({ name: "Guest User", handle: "@guest" }, readJSON("appProfile", {}));
 
   const $ = (sel, ctx = document) => ctx.querySelector(sel);
   const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
 
-  const icons = {
-    discover: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>`,
-    macos: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
-    web: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
-    "developer-tools": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
-    cli: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
-    games: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="3"/><line x1="6" y1="10" x2="6" y2="14"/><line x1="4" y1="12" x2="8" y2="12"/><circle cx="16" cy="10" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/></svg>`,
-    productivity: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>`,
-    github: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>`,
-  };
-
-  const cardGradientsDark = [
-    ["#1a1a2e", "#16213e", "#0f3460"],
-    ["#1a1a1a", "#2d132c", "#3a1c3f"],
-    ["#0d1117", "#161b22", "#1a2332"],
-    ["#1a1a2e", "#0a3d62", "#1e5f74"],
-    ["#1a0a2e", "#2b1055", "#3c1053"],
-    ["#0a2e1a", "#0b4228", "#165a3a"],
-  ];
-
-  const cardGradientsLight = [
-    ["#d4e4f7", "#c5d8f0", "#a8c4e0"],
-    ["#e8daf0", "#dcc8e8", "#ccb0dc"],
-    ["#d6e2ef", "#c8d8e8", "#b8cade"],
-    ["#d0e8ee", "#b8dce6", "#a0d0dc"],
-    ["#ddd4f0", "#cec0e8", "#baa8dc"],
-    ["#d0ead8", "#b8dcc4", "#a0d0b0"],
-  ];
-
-  function getCardGradients() {
-    return document.documentElement.getAttribute("data-theme") === "light"
-      ? cardGradientsLight
-      : cardGradientsDark;
+  /* ------------------------------------------------------------------ *
+   * Helpers
+   * ------------------------------------------------------------------ */
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-
+  function safeText(value, fallback = "—") { return value == null || value === "" ? fallback : String(value); }
   function formatNumber(n) {
     if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
     if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "K";
     return String(n);
   }
+  function findApp(id) { return (data.apps || []).find((a) => a.id === id); }
+  function catName(id) { const c = (data.categories || []).find((x) => x.id === id); return c ? c.name : id; }
+  function primaryCat(app) { const id = (app.category || [])[0]; return id ? catName(id) : ""; }
+  function ratingNum(app) { const r = parseFloat(app.rating); return isNaN(r) ? null : r; }
+  function fmtRating(r) { return r.toFixed(1); }
 
+  /* SVG icon set (stroke) */
+  const PATHS = {
+    star: '<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
+    back: '<path d="M15 18l-6-6 6-6"/>',
+    chev: '<path d="M9 6l6 6-6 6"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    search: '<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/>',
+    bookmark: '<path d="M6 4.8A1.8 1.8 0 0 1 7.8 3h8.4A1.8 1.8 0 0 1 18 4.8V21l-6-3.8L6 21V4.8z"/>',
+    share: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>',
+    moon: '<path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/>',
+    external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/>',
+    info: '<circle cx="12" cy="12" r="9.5"/><path d="M12 8v.01M12 11.5v5"/>',
+    video: '<rect x="2.5" y="5.5" width="14" height="13" rx="3.5"/><path d="M16.5 10.5l5-3v9l-5-3z"/>',
+    photo: '<rect x="3" y="3.5" width="18" height="17" rx="4"/><circle cx="9" cy="9.5" r="1.7"/><path d="M21 16l-5-5L6 20.5"/>',
+    chat: '<path d="M21 11.5a8.5 8.5 0 0 1-12.2 7.6L3.5 20.5l1.4-4.9A8.5 8.5 0 1 1 21 11.5z"/>',
+    game: '<rect x="2" y="6.5" width="20" height="11" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="15.5" cy="11" r=".9"/><circle cx="18" cy="13.2" r=".9"/>',
+    tools: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/>',
+    grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+    warn: '<path d="M12 3.5l9.5 16.5h-19L12 3.5z"/><path d="M12 10v4.5M12 17.4v.01"/>',
+  };
+  function ic(name, extraClass) {
+    return `<svg class="ico${extraClass ? " " + extraClass : ""}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name] || ""}</svg>`;
+  }
+
+  const CAT_META = {
+    video: { ico: "video", tint: "#ff3b5c" },
+    foto: { ico: "photo", tint: "#ff9f0a" },
+    sosmed: { ico: "chat", tint: "#30b0ff" },
+    game: { ico: "game", tint: "#34c759" },
+    tools: { ico: "tools", tint: "#8e6bff" },
+  };
+  const EXTRA_TINTS = ["#5e5ce6", "#ff6482", "#64d2ff", "#ffd60a"];
+  function catMeta(id, i) { return CAT_META[id] || { ico: "grid", tint: EXTRA_TINTS[(i || 0) % EXTRA_TINTS.length] }; }
+
+  const HERO_PALETTES = [
+    ["#5b8cff", "#1b1f5e", "#c04bff"],
+    ["#ff8a3d", "#521a45", "#ff3b6b"],
+    ["#2ad1b6", "#0b3b4a", "#5b8cff"],
+    ["#ffd166", "#6e2a1d", "#ff5d73"],
+  ];
+
+  /* ------------------------------------------------------------------ *
+   * Icon rendering (iconStyle / iconContainerStyle / renderIcon dipertahankan)
+   * ------------------------------------------------------------------ */
   function iconStyle(app) {
     const s = app.iconStyle || {};
     const parts = [];
-    if (s.scale) parts.push(`transform:scale(${s.scale})`);
-    if (s.objectFit) parts.push(`object-fit:${s.objectFit}`);
-    if (s.padding) parts.push(`padding:${s.padding}`);
+    if (s.scale) parts.push(`transform:scale(${esc(s.scale)})`);
+    if (s.objectFit) parts.push(`object-fit:${esc(s.objectFit)}`);
+    if (s.padding) parts.push(`padding:${esc(s.padding)}`);
     return parts.join(";");
   }
 
   function iconContainerStyle(app) {
     const s = app.iconStyle || {};
     const parts = [];
-    if (s.bgColor) parts.push(`background:${s.bgColor}`);
-    if (s.borderRadius) parts.push(`border-radius:${s.borderRadius}`);
+    if (s.bgColor) parts.push(`background:${esc(s.bgColor)}`);
+    if (s.borderRadius) parts.push(`border-radius:${esc(s.borderRadius)}`);
     return parts.length ? ` style="${parts.join(";")}"` : "";
   }
 
+  function hueOf(str) {
+    let h = 0;
+    for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+    return h % 360;
+  }
+
+  // Fallback ikon: emoji dari apps.json bila ada, jika tidak huruf awal di atas gradasi.
+  function glyphHtml(app) {
+    const emoji = String(app.iconEmoji || "").replace(/['"<>&]/g, "");
+    if (emoji) return `<span class="icon-glyph">${emoji}</span>`;
+    const h = hueOf(app.id || app.name || "app");
+    const letter = esc((app.name || "?").trim().charAt(0).toUpperCase());
+    return `<span class="icon-glyph letter" style="background:linear-gradient(150deg,hsl(${h} 78% 60%),hsl(${(h + 40) % 360} 78% 42%))">${letter}</span>`;
+  }
+
   function renderIcon(app) {
-    const fallback = String(app.iconEmoji || "▣").replace(/['"<>&]/g, "");
-    if (!app.icon) return fallback;
+    if (!app.icon) return glyphHtml(app);
     const imgSt = iconStyle(app);
     const st = imgSt ? ` style="${imgSt}"` : "";
-    return `<img src="${app.icon}" alt="${app.name}"${st} loading="lazy" onerror="this.onerror=null;this.remove();this.parentElement.classList.add('icon-fallback');this.parentElement.textContent='${fallback}'">`;
+    return `<img class="app-img" src="${esc(app.icon)}" data-id="${esc(app.id)}" alt=""${st} loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
   }
 
+  // Penanganan gagal-muat gambar tanpa onerror inline (aman dari WebView).
+  document.addEventListener("error", (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    if (img.classList.contains("app-img")) {
+      const app = data && findApp(img.dataset.id);
+      if (app) img.insertAdjacentHTML("afterend", glyphHtml(app));
+      img.remove();
+    } else if (img.classList.contains("hero-img")) {
+      const hero = img.closest(".hero");
+      img.remove();
+      if (hero) hero.classList.remove("has-img");
+    } else if (img.classList.contains("screenshot-img")) {
+      const wrap = img.closest(".detail-section");
+      img.remove();
+      if (wrap && !$(".screenshot-img", wrap)) wrap.remove();
+    }
+  }, true);
+
+  document.addEventListener("load", (e) => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && (img.classList.contains("hero-img") || img.classList.contains("screenshot-img"))) {
+      img.classList.add("loaded");
+    }
+  }, true);
+
+  function markLoadedImages() {
+    $$(".hero-img, .screenshot-img").forEach((img) => {
+      if (img.complete && img.naturalWidth > 0) img.classList.add("loaded");
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Saved & profile
+   * ------------------------------------------------------------------ */
   function isSaved(appId) { return savedApps.has(appId); }
+
   function toggleSaved(appId) {
     if (savedApps.has(appId)) savedApps.delete(appId); else savedApps.add(appId);
-    localStorage.setItem("savedApps", JSON.stringify([...savedApps]));
-    showToast(savedApps.has(appId) ? "Added to Saved" : "Removed from Saved");
-    if (currentView === "saved") navigate("saved");
-    else if (currentApp === appId) navigate(currentView, appId);
+    store.set("savedApps", JSON.stringify([...savedApps]));
+    const on = savedApps.has(appId);
+    showToast(on ? "Added to Saved" : "Removed from Saved");
+    // Update di tempat agar tidak memutar ulang animasi halaman.
+    $$(`[data-action="save"][data-app="${CSS.escape(appId)}"]`).forEach(updateSaveButton);
+    if (currentView === "saved" && !currentApp) render("none", $("#contentScroll").scrollTop);
   }
-  function safeText(value, fallback = "—") { return value == null || value === "" ? fallback : String(value); }
+
+  function updateSaveButton(btn) {
+    const on = isSaved(btn.dataset.app);
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.setAttribute("aria-label", on ? "Remove from Saved" : "Save");
+  }
+
+  function profileInitialOf(name) { return (String(name || "G").trim().charAt(0) || "G").toUpperCase(); }
   function updateProfileAvatar() {
-    const name = profile.name || "Guest User";
-    const initial = $("#profileInitial");
-    if (initial) initial.textContent = name.trim().charAt(0).toUpperCase() || "G";
+    const el = $("#profileInitial");
+    if (el) el.textContent = profileInitialOf(profile.name);
+  }
+  function normalizeHandle(h) {
+    h = String(h || "").replace(/\s+/g, "");
+    if (!h) return "@guest";
+    return h.charAt(0) === "@" ? h : "@" + h;
   }
 
+  /* ------------------------------------------------------------------ *
+   * Data helpers (dipertahankan dari versi sebelumnya)
+   * ------------------------------------------------------------------ */
   function starBadge(stars) {
-    return `<span class="star-count"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>${formatNumber(stars)}</span>`;
+    return `<span class="star-count">${ic("star")}${formatNumber(stars)}</span>`;
   }
-
-  function isPaidApp(app) {
-    return app.price && app.price !== "Free" && app.price !== "free";
-  }
-
-  function getBuyUrl(app) {
-    return app.buyUrl || app.homepage || app.github;
-  }
-
+  function isPaidApp(app) { return app.price && app.price !== "Free" && app.price !== "free"; }
+  function getBuyUrl(app) { return app.buyUrl || app.homepage || app.github || app.downloadUrl; }
   function getButtonLabel(app) {
     if (isPaidApp(app)) return app.price;
     if (app.brew || app.downloadUrl || app.installCommand) return "GET";
+    if (app.homepage) return "OPEN";
     return "VIEW";
   }
 
+  function starsHtml(r) {
+    return `<span class="stars" style="--p:${Math.max(0, Math.min(100, (r / 5) * 100)).toFixed(0)}%" aria-hidden="true">★★★★★</span>`;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Components
+   * ------------------------------------------------------------------ */
+  function largeTitle(title, eyebrow, sub) {
+    return `<div class="large-title" id="largeTitle">
+      ${eyebrow ? `<div class="lt-eyebrow">${esc(eyebrow)}</div>` : ""}
+      <h1 class="lt-title">${esc(title)}</h1>
+      ${sub ? `<p class="lt-sub">${esc(sub)}</p>` : ""}
+    </div>`;
+  }
+
   function appRow(app) {
+    const r = ratingNum(app);
+    const cat = primaryCat(app);
+    const meta = [
+      r != null ? `<span class="rating-mini">${ic("star")}${fmtRating(r)}</span>` : (app.stars ? starBadge(app.stars) : ""),
+      cat ? `<span class="app-meta-tag">${esc(cat)}</span>` : "",
+      app.size && app.size !== "Varies" ? `<span class="app-meta-tag">${esc(app.size)}</span>` : "",
+    ].filter(Boolean).join('<span class="meta-dot"></span>');
     return `
-      <div class="app-row" data-app="${app.id}">
+      <div class="app-row" data-app="${esc(app.id)}" role="button" tabindex="0">
         <div class="app-icon"${iconContainerStyle(app)}>${renderIcon(app)}</div>
         <div class="app-info">
-          <div class="app-name">${app.name}</div>
-          <div class="app-subtitle">${app.subtitle}</div>
-          <div class="app-meta">
-            <span class="app-meta-tag">${(app.category && app.category[0] || "app").toUpperCase()}</span>
-            ${app.rating ? `<span class="rating-mini">★ ${app.rating}</span>` : (app.stars ? starBadge(app.stars) : "")}
-          </div>
+          <div class="app-name">${esc(app.name)}</div>
+          <div class="app-subtitle">${esc(app.subtitle)}</div>
+          <div class="app-meta">${meta}</div>
         </div>
-        <button class="get-btn${isPaidApp(app) ? " buy-btn" : ""}" data-action="get" data-app="${app.id}">${getButtonLabel(app)}</button>
+        <button class="get-btn${isPaidApp(app) ? " buy-btn" : ""}" data-action="get" data-app="${esc(app.id)}" aria-label="${esc(getButtonLabel(app))} ${esc(app.name)}">${esc(getButtonLabel(app))}</button>
       </div>`;
   }
 
-  function appCard(app, index) {
-    const grads = getCardGradients();
-    const g = grads[index % grads.length];
-    const hasScreenshot = app.screenshots && app.screenshots.length > 0;
-    const screenshotImg = hasScreenshot
-      ? `<img class="card-screenshot" src="${app.screenshots[0]}" alt="${app.name}" loading="lazy">`
-      : "";
+  // Pola App Store: kolom berisi 3 baris, digeser horizontal dengan snap.
+  function pagedRows(list, per) {
+    per = per || 3;
+    if (list.length <= per) return `<div class="rows-pager single"><div class="rows-col">${list.map(appRow).join("")}</div></div>`;
+    const cols = [];
+    for (let i = 0; i < list.length; i += per) cols.push(list.slice(i, i + per));
+    return `<div class="rows-pager">${cols.map((c) => `<div class="rows-col">${c.map(appRow).join("")}</div>`).join("")}</div>`;
+  }
+
+  function emptyState(iconName, title, text) {
+    return `<div class="empty-state"><div class="empty-ico">${ic(iconName)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p></div>`;
+  }
+
+  function renderFeaturedBanner(f, i) {
+    const app = findApp(f.id);
+    const pal = Array.isArray(f.gradient) && f.gradient.length >= 2 ? f.gradient : HERO_PALETTES[i % HERO_PALETTES.length];
+    const vars = `--g1:${esc(pal[0])};--g2:${esc(pal[1])};--g3:${esc(pal[2] || pal[0])}`;
+    const hasImg = !!f.image;
     return `
-      <div class="card" data-app="${app.id}">
-        <div class="card-image">
-          <div class="card-image-bg" style="background:linear-gradient(135deg, ${g[0]}, ${g[1]}, ${g[2]})">
-            ${screenshotImg}
-            <div class="card-icon-fallback">${app.icon ? `<img src="${app.icon}" style="width:80px;height:80px;border-radius:18px;${iconStyle(app)}" onerror="this.outerHTML='📦'">` : (app.iconEmoji || "📦")}</div>
+      <article class="hero${hasImg ? " has-img" : ""}" data-app="${esc(f.id)}" style="${vars}" tabindex="0">
+        <div class="hero-bg"></div>
+        ${hasImg ? `<img class="hero-img" src="${esc(f.image)}" alt="" loading="${i === 0 ? "eager" : "lazy"}" decoding="async" referrerpolicy="no-referrer">` : ""}
+        ${app ? `<div class="hero-art"><div class="app-icon xl"${iconContainerStyle(app)}>${renderIcon(app)}</div></div>` : ""}
+        <div class="hero-scrim"></div>
+        <div class="hero-text">
+          <div class="hero-eyebrow">${esc(f.headline || "")}</div>
+          <h3 class="hero-title">${esc(f.title || "")}</h3>
+          <p class="hero-sub">${esc(f.subtitle || "")}</p>
+        </div>
+        ${app ? `
+        <div class="hero-bar">
+          <div class="app-icon sm"${iconContainerStyle(app)}>${renderIcon(app)}</div>
+          <div class="hero-bar-info">
+            <div class="hero-bar-name">${esc(app.name)}</div>
+            <div class="hero-bar-sub">${esc(app.subtitle)}</div>
           </div>
-        </div>
-        <div class="card-body">
-          <div class="card-label">${app.platform === "macOS" ? "macOS APP" : app.platform === "Web" ? "WEB APP" : "TOOL"}</div>
-          <div class="card-title">${app.name}</div>
-          <div class="card-subtitle">${app.subtitle}</div>
-        </div>
-      </div>`;
+          <button class="get-btn${isPaidApp(app) ? " buy-btn" : ""}" data-action="get" data-app="${esc(app.id)}">${esc(getButtonLabel(app))}</button>
+        </div>` : ""}
+      </article>`;
   }
 
-  // Sidebar navigation is retained for wide screens; mobile uses the floating tab bar.
-  function buildSidebar() {
-    const nav = $("#sidebarNav");
-    if (!nav) return;
-    const categories = (data.categories || []).filter(c => c.id !== "all");
-    nav.innerHTML = `<div class="nav-item${currentView === "discover" ? " active" : ""}" data-view="discover"><span class="nav-icon">${icons.discover}</span>Discover</div>
-      <div class="nav-section-label">Categories</div>` + categories.map(cat =>
-        `<div class="nav-item${currentView === cat.id ? " active" : ""}" data-view="${cat.id}"><span class="nav-icon">${categoryIcons[cat.id] || "◈"}</span>${cat.name}</div>`
-      ).join("");
-  }
-
-  function renderFeaturedBanner(f) {
-    const app = data.apps.find((a) => a.id === f.id);
-    return `
-      <div class="featured-banner" data-app="${f.id}" style="${f.image ? `background-image:linear-gradient(90deg,rgba(0,0,0,.74),rgba(0,0,0,.12)),url('${f.image}')` : ""}">
-        <div class="featured-content">
-          <div class="featured-label">${f.headline}</div>
-          <div class="featured-title">${f.title}</div>
-          <div class="featured-subtitle">${f.subtitle}</div>
-          ${app ? `
-          <div class="featured-app-row">
-            <div class="featured-app-icon"${iconContainerStyle(app)}>${renderIcon(app)}</div>
-            <div class="featured-app-info">
-              <div class="featured-app-name">${app.name}</div>
-              <div class="featured-app-sub">${app.subtitle}</div>
-            </div>
-            <button class="featured-get-btn${isPaidApp(app) ? " buy-btn" : ""}" data-action="get" data-app="${app.id}">${getButtonLabel(app)}</button>
-          </div>` : ""}
-        </div>
-      </div>`;
-  }
-
-  // Discover Page
+  /* ------------------------------------------------------------------ *
+   * Pages
+   * ------------------------------------------------------------------ */
   function renderDiscover() {
     const apps = data.apps || [];
-    const featuredList = (Array.isArray(data.featured) ? data.featured : [data.featured]).filter(Boolean);
-    const dots = featuredList.length > 1
-      ? `<div class="carousel-dots">${featuredList.map((_, i) => `<button class="carousel-dot${i === 0 ? " active" : ""}" data-slide="${i}" aria-label="Slide ${i+1}"></button>`).join("")}</div>` : "";
+    const featured = (Array.isArray(data.featured) ? data.featured : [data.featured]).filter((f) => f && f.id);
+    const dots = featured.length > 1
+      ? `<div class="carousel-dots">${featured.map((_, i) => `<button class="carousel-dot${i === 0 ? " active" : ""}" data-slide="${i}" aria-label="Slide ${i + 1}"></button>`).join("")}</div>`
+      : "";
+    const dateLabel = new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
+
+    const catSections = (data.categories || []).filter((c) => c.id !== "all").map((cat) => {
+      const list = apps.filter((a) => (a.category || []).includes(cat.id));
+      if (!list.length) return "";
+      return `<section class="section">
+        <div class="section-header"><h2>${esc(cat.name)}</h2><button class="see-all" data-view="${esc(cat.id)}">See All</button></div>
+        ${pagedRows(list.slice(0, 9))}
+      </section>`;
+    }).join("");
+
     return `
-      <div class="page-intro"><span class="eyebrow">CURATED FOR YOU</span><h2>Discover something<br><em>remarkable.</em></h2><p>Temukan aplikasi pilihan untuk aktivitas digitalmu.</p></div>
-      ${featuredList.length ? `<div class="carousel"><div class="carousel-track">${featuredList.map(f => renderFeaturedBanner(f)).join("")}</div>${dots}</div>` : ""}
-      <section class="section"><div class="section-header"><h2>Popular right now</h2><span class="section-caption">Pilihan editor</span></div><div class="app-list">${apps.slice(0,8).map(appRow).join("")}</div></section>
-      ${(data.categories || []).filter(c => c.id !== "all").map(cat => {
-        const list = apps.filter(a => (a.category || []).includes(cat.id));
-        return list.length ? `<section class="section"><div class="section-header"><h2>${cat.name}</h2><button class="see-all" data-view="${cat.id}">See all</button></div><div class="app-list">${list.slice(0,4).map(appRow).join("")}</div></section>` : "";
-      }).join("")}
-    `;
+      ${largeTitle("Discover", dateLabel)}
+      ${featured.length ? `<div class="carousel"><div class="carousel-track">${featured.map(renderFeaturedBanner).join("")}</div>${dots}</div>` : ""}
+      <section class="section">
+        <div class="section-header"><h2>Popular right now</h2></div>
+        ${pagedRows(apps.slice(0, 9))}
+      </section>
+      ${catSections}`;
   }
 
-  // Category and Saved pages
-  function renderCategory(categoryId) {
-    const cat = (data.categories || []).find(c => c.id === categoryId);
-    const apps = data.apps.filter(a => (a.category || []).includes(categoryId));
-    return `<div class="page-header"><span class="eyebrow">BROWSE COLLECTION</span><h1>${cat ? cat.name : "Category"}</h1><p>${apps.length} aplikasi tersedia</p></div>
-      ${apps.length ? `<div class="app-list">${apps.map(appRow).join("")}</div>` : `<div class="empty-state"><div class="empty-state-icon">◌</div><h3>Belum ada aplikasi</h3><p>Koleksi kategori ini akan segera diperbarui.</p></div>`}`;
-  }
   function renderCategories() {
-    return `<div class="page-header"><span class="eyebrow">EXPLORE</span><h1>Categories</h1><p>Jelajahi aplikasi berdasarkan kebutuhan.</p></div>
-      <div class="category-grid">${(data.categories || []).filter(c => c.id !== "all").map(c => {
-        const count = data.apps.filter(a => (a.category || []).includes(c.id)).length;
-        return `<button class="category-tile" data-view="${c.id}"><span>${categoryIcons[c.id] || "◈"}</span><strong>${c.name}</strong><small>${count} apps</small></button>`;
+    const cats = (data.categories || []).filter((c) => c.id !== "all");
+    return `
+      ${largeTitle("Categories", null, "Jelajahi aplikasi berdasarkan kebutuhan.")}
+      <div class="category-grid">${cats.map((c, i) => {
+        const count = data.apps.filter((a) => (a.category || []).includes(c.id)).length;
+        const m = catMeta(c.id, i);
+        return `<button class="category-tile" data-view="${esc(c.id)}" style="--tint:${m.tint};--tint-soft:${m.tint}40">
+          <span class="tile-ico">${ic(m.ico)}</span>
+          <span class="tile-name">${esc(c.name)}</span>
+          <span class="tile-count">${count} apps</span>
+        </button>`;
       }).join("")}</div>`;
   }
-  function renderSaved() {
-    const apps = data.apps.filter(a => savedApps.has(a.id));
-    return `<div class="page-header"><span class="eyebrow">YOUR COLLECTION</span><h1>Saved</h1><p>Aplikasi yang kamu simpan.</p></div>
-      ${apps.length ? `<div class="app-list">${apps.map(appRow).join("")}</div>` : `<div class="empty-state"><div class="empty-state-icon">♡</div><h3>Belum ada yang disimpan</h3><p>Tekan ikon bookmark pada detail aplikasi untuk menyimpannya di sini.</p></div>`}`;
+
+  function renderCategory(categoryId) {
+    const cat = (data.categories || []).find((c) => c.id === categoryId);
+    const apps = data.apps.filter((a) => (a.category || []).includes(categoryId));
+    return `
+      ${largeTitle(cat ? cat.name : "Category", null, `${apps.length} aplikasi tersedia`)}
+      ${apps.length
+        ? `<div class="app-list">${apps.map(appRow).join("")}</div>`
+        : emptyState("grid", "Belum ada aplikasi", "Koleksi kategori ini akan segera diperbarui.")}`;
   }
 
-  // App Detail Page
+  function renderSaved() {
+    const apps = data.apps.filter((a) => savedApps.has(a.id));
+    return `
+      ${largeTitle("Saved", null, "Aplikasi yang kamu simpan.")}
+      ${apps.length
+        ? `<div class="app-list">${apps.map(appRow).join("")}</div>`
+        : emptyState("bookmark", "Belum ada yang disimpan", "Ketuk ikon bookmark pada halaman detail aplikasi untuk menyimpannya di sini.")}`;
+  }
+
+  function renderSearchPage() {
+    return `
+      ${largeTitle("Search")}
+      <div class="search-field glass">
+        ${ic("search")}
+        <input id="searchPageInput" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Apps, game, tools" value="${esc(searchQuery)}" aria-label="Search apps">
+        <button class="search-clear${searchQuery ? "" : " hidden"}" data-action="clear-search" aria-label="Clear">${ic("close")}</button>
+      </div>
+      <div id="searchResults">${renderSearch(searchQuery)}</div>`;
+  }
+
+  // Hanya bagian hasil (dipakai juga saat mengetik).
+  function renderSearch(query) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) {
+      const cats = (data.categories || []).filter((c) => c.id !== "all");
+      const top = [...data.apps].sort((a, b) => (ratingNum(b) || 0) - (ratingNum(a) || 0)).slice(0, 6);
+      return `
+        ${cats.length ? `<div class="chips">${cats.map((c) => `<button class="chip" data-action="suggest" data-q="${esc(c.name)}">${esc(c.name)}</button>`).join("")}</div>` : ""}
+        <section class="section">
+          <div class="section-header"><h2>Trending</h2></div>
+          <div class="app-list">${top.map(appRow).join("")}</div>
+        </section>`;
+    }
+    const results = data.apps.filter((a) =>
+      (a.name || "").toLowerCase().includes(q) ||
+      (a.subtitle || "").toLowerCase().includes(q) ||
+      (a.description || "").toLowerCase().includes(q) ||
+      (a.developer || "").toLowerCase().includes(q) ||
+      (a.category || []).some((c) => c.toLowerCase().includes(q) || catName(c).toLowerCase().includes(q)) ||
+      (a.features && a.features.some((f) => String(f).toLowerCase().includes(q)))
+    );
+    if (!results.length) return emptyState("search", `No results for “${query.trim()}”`, "Coba kata kunci atau kategori lain.");
+    return `<section class="section">
+      <div class="section-header"><h2>Results</h2><span class="count">${results.length}</span></div>
+      <div class="app-list">${results.map(appRow).join("")}</div>
+    </section>`;
+  }
+
+  function sizeParts(size) {
+    const m = String(size || "").match(/^[~≈\s]*([\d.,]+)\s*([A-Za-z]+)/);
+    return m ? { v: m[1], u: m[2].toUpperCase() } : { v: safeText(size, "Varies"), u: "Download" };
+  }
+
   function renderAppDetail(appId) {
-    const app = data.apps.find(a => a.id === appId);
-    if (!app) return `<div class="empty-state"><h3>App not found</h3></div>`;
-    const gallery = (app.screenshots || []).map(s => `<img class="screenshot-img" src="${s}" alt="${app.name} preview" loading="lazy" onerror="this.style.display='none'">`).join("");
+    const app = findApp(appId);
+    if (!app) return emptyState("warn", "App not found", "Aplikasi ini tidak ada di katalog.");
+    const r = ratingNum(app);
+    const sz = sizeParts(app.size);
+    const paid = isPaidApp(app);
+    const gallery = (app.screenshots || []).map((s) => `<img class="screenshot-img" src="${esc(s)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`).join("");
+    const catsText = (app.category || []).map(catName).join(", ");
+    const about = app.longDescription || app.description || app.subtitle || "";
+
     return `<div class="app-detail">
-      <div class="app-detail-header">
-        <div class="app-detail-icon" ${iconContainerStyle(app)}>${renderIcon(app)}</div>
-        <div class="app-detail-title-area"><div class="app-detail-title">${app.name}</div><div class="app-detail-subtitle">${app.subtitle}</div>
-          <div class="app-detail-actions">
-            <button class="app-detail-get-btn" data-action="get" data-app="${app.id}">${getButtonLabel(app)}</button>
-            <button class="save-btn ${isSaved(app.id) ? "saved" : ""}" data-action="save" data-app="${app.id}">${isSaved(app.id) ? "♥ Saved" : "♡ Save"}</button>
+      <div class="detail-head">
+        <div class="app-icon xl app-detail-icon"${iconContainerStyle(app)}>${renderIcon(app)}</div>
+        <div class="detail-meta">
+          <h1 class="app-detail-title">${esc(app.name)}</h1>
+          <div class="app-detail-subtitle">${esc(app.subtitle)}</div>
+          <div class="detail-actions">
+            <button class="app-detail-get-btn${paid ? " buy-btn" : ""}" data-action="get" data-app="${esc(app.id)}">${esc(getButtonLabel(app))}</button>
+            <button class="round-btn${isSaved(app.id) ? " on" : ""}" data-action="save" data-app="${esc(app.id)}" aria-pressed="${isSaved(app.id)}" aria-label="${isSaved(app.id) ? "Remove from Saved" : "Save"}">${ic("bookmark")}</button>
+            <button class="round-btn" data-action="share" data-app="${esc(app.id)}" aria-label="Share">${ic("share")}</button>
           </div>
         </div>
       </div>
+
       <div class="app-detail-stats">
-        <div class="stat"><div class="stat-value">${safeText(app.rating, "4.8")} ★</div><div class="stat-label">Rating</div></div>
-        <div class="stat"><div class="stat-value">${safeText(app.size, "Varies")}</div><div class="stat-label">Size</div></div>
-        <div class="stat"><div class="stat-value">${safeText(app.price, "Free")}</div><div class="stat-label">Price</div></div>
+        <div class="stat"><div class="stat-label">Rating</div><div class="stat-value">${r != null ? fmtRating(r) : "—"}</div><div class="stat-sub">${r != null ? starsHtml(r) : "Belum ada"}</div></div>
+        <div class="stat"><div class="stat-label">Size</div><div class="stat-value">${esc(sz.v)}</div><div class="stat-sub">${esc(sz.u)}</div></div>
+        <div class="stat"><div class="stat-label">Price</div><div class="stat-value">${esc(safeText(app.price, "Free"))}</div><div class="stat-sub">${esc(safeText(app.platform, "Android"))}</div></div>
+        <div class="stat"><div class="stat-label">Version</div><div class="stat-value">${esc(safeText(app.version, "Latest"))}</div><div class="stat-sub">${esc(primaryCat(app) || "App")}</div></div>
       </div>
+
       ${gallery ? `<div class="detail-section"><h3>Preview</h3><div class="screenshots-scroll">${gallery}</div></div>` : ""}
-      <div class="detail-section"><h3>About this app</h3><p>${app.longDescription || app.description || app.subtitle}</p></div>
-      ${app.features && app.features.length ? `<div class="detail-section"><h3>Highlights</h3><ul class="features-list">${app.features.map(f => `<li>${f}</li>`).join("")}</ul></div>` : ""}
-      <div class="detail-section"><h3>App information</h3><div class="info-grid">
-        <div class="info-item"><span class="info-label">Category</span><span class="info-value">${(app.category || []).map(c => ((data.categories.find(x => x.id === c) || {}).name || c)).join(", ")}</span></div>
-        <div class="info-item"><span class="info-label">Version</span><span class="info-value">${safeText(app.version, "Latest")}</span></div>
-        <div class="info-item"><span class="info-label">Platform</span><span class="info-value">${safeText(app.platform, "Android")}</span></div>
-        <div class="info-item"><span class="info-label">Release</span><span class="info-value">${safeText(app.releaseDate, "Community release")}</span></div>
-        <div class="info-item"><span class="info-label">Developer</span><span class="info-value">${safeText(app.developer, "Community")}</span></div>
-        <div class="info-item"><span class="info-label">Compatibility</span><span class="info-value">${safeText(app.requirements, "Android 8.0+")}</span></div>
-      </div></div>
+
+      <div class="detail-section">
+        <h3>About this app</h3>
+        <p class="about-text clamped">${esc(about)}</p>
+        <button class="about-more hidden" data-action="more">more</button>
+      </div>
+
+      ${app.features && app.features.length ? `
+      <div class="detail-section">
+        <h3>Highlights</h3>
+        <div class="group"><ul class="features-list">${app.features.map((f) => `<li>${ic("check")}<span>${esc(f)}</span></li>`).join("")}</ul></div>
+      </div>` : ""}
+
+      <div class="detail-section">
+        <h3>App information</h3>
+        <div class="info-grid">
+          <div class="info-item"><span class="info-label">Category</span><span class="info-value">${esc(safeText(catsText))}</span></div>
+          <div class="info-item"><span class="info-label">Version</span><span class="info-value">${esc(safeText(app.version, "Latest"))}</span></div>
+          <div class="info-item"><span class="info-label">Platform</span><span class="info-value">${esc(safeText(app.platform, "Android"))}</span></div>
+          <div class="info-item"><span class="info-label">Release</span><span class="info-value">${esc(safeText(app.releaseDate, "Community release"))}</span></div>
+          <div class="info-item"><span class="info-label">Developer</span><span class="info-value">${esc(safeText(app.developer, "Community"))}</span></div>
+          <div class="info-item"><span class="info-label">Compatibility</span><span class="info-value">${esc(safeText(app.requirements, "Android 8.0+"))}</span></div>
+        </div>
+        ${app.homepage ? `<div class="group link-group"><a class="link-row" href="${esc(app.homepage)}" target="_blank" rel="noopener noreferrer"><span>Website</span>${ic("external")}</a></div>` : ""}
+      </div>
+
       <p class="safety-note">Unduh hanya dari sumber pengembang yang tercantum. Periksa izin aplikasi dan file sebelum memasang.</p>
     </div>`;
   }
 
-  // Search results
-  function renderSearch(query) {
-    const q = query.toLowerCase();
-    const results = data.apps.filter(
-      (a) =>
-        a.name.toLowerCase().includes(q) ||
-        a.subtitle.toLowerCase().includes(q) ||
-        (a.description || "").toLowerCase().includes(q) ||
-        (a.category || []).some(c => c.toLowerCase().includes(q)) ||
-        (a.features && a.features.some((f) => f.toLowerCase().includes(q)))
-    );
-
-    if (results.length === 0) {
-      return `
-        <div class="page-header"><h1>Search: "${query}"</h1></div>
-        <div class="empty-state">
-          <div class="empty-state-icon">🔍</div>
-          <h3>No results</h3>
-          <p>Try a different search term.</p>
-        </div>`;
-    }
-
-    return `
-      <div class="page-header"><h1>Search: "${query}"</h1></div>
-      <div class="app-list">
-        ${results.map((a) => appRow(a)).join("")}
-      </div>`;
-  }
-
-  // Router
-  let suppressHash = false;
-
+  /* ------------------------------------------------------------------ *
+   * Router (hash: #/ , #/<view> , #/<view>/<appId>)
+   * ------------------------------------------------------------------ */
+  function normHash(h) { return !h || h === "#" || h === "#/" ? "#/" : h; }
   function buildHash(view, appId) {
-    if (appId) return `#/${view}/${appId}`;
+    if (appId) return `#/${view}/${encodeURIComponent(appId)}`;
     if (view === "discover") return "#/";
     return `#/${view}`;
   }
-
   function parseHash() {
     const hash = location.hash.replace(/^#\/?/, "");
     if (!hash) return { view: "discover", appId: null };
     const parts = hash.split("/");
-    if (parts.length >= 2) return { view: parts[0], appId: parts[1] };
-    return { view: parts[0], appId: null };
+    let view = parts[0], appId = parts[1] || null;
+    try { view = decodeURIComponent(view); appId = appId ? decodeURIComponent(appId) : null; } catch (e) {}
+    return { view, appId };
   }
+  function normalizeView(view) {
+    if (TABS.includes(view)) return view;
+    if ((data.categories || []).some((c) => c.id === view)) return view;
+    return "discover";
+  }
+  function isTabRoot(v) { return TABS.includes(v); }
+  function keyOf(view, appId) { return view + "/" + (appId || ""); }
 
-  function navigate(view, appId, fromHash) {
+  function navigate(view, appId, fromHash, forcedDir) {
     if (carouselTimer) { clearInterval(carouselTimer); carouselTimer = null; }
+    view = normalizeView(view);
     const scroll = $("#contentScroll");
-    scroll.scrollTop = 0;
-    scroll.classList.remove("page-enter", "detail-enter");
-    // Force a layout pass so repeated taps replay the transition reliably in WebView.
-    void scroll.offsetWidth;
+    scrollMemo[keyOf(currentView, currentApp)] = scroll.scrollTop;
 
-    if (appId) {
-      currentApp = appId;
-      currentView = view;
-      scroll.innerHTML = renderAppDetail(appId);
-    } else if (view === "discover") {
-      currentApp = null; currentView = view; scroll.innerHTML = renderDiscover();
-    } else if (view === "categories") {
-      currentApp = null; currentView = view; scroll.innerHTML = renderCategories();
-    } else if (view === "saved") {
-      currentApp = null; currentView = view; scroll.innerHTML = renderSaved();
-    } else if (view === "search") {
-      currentApp = null; currentView = view; scroll.innerHTML = `<div class="page-header"><span class="eyebrow">FIND YOUR NEXT APP</span><h1>Search</h1><p>Mulai ketik nama atau kategori aplikasi.</p></div><div class="search-page-box"><input id="searchPageInput" type="search" placeholder="Search apps, tools, games..."></div><div id="searchResults"></div>`;
-    } else {
-      currentApp = null; currentView = view; scroll.innerHTML = renderCategory(view);
+    let dir = forcedDir || "fade";
+    if (!forcedDir) {
+      const prevDetail = !!currentApp, nextDetail = !!appId;
+      if (nextDetail) dir = "push";
+      else if (prevDetail) dir = "pop";
+      else if (view !== currentView) dir = isTabRoot(view) ? (isTabRoot(currentView) ? "fade" : "pop") : "push";
+      else dir = "fade";
     }
 
-    if (!fromHash) {
-      suppressHash = true;
-      location.hash = buildHash(currentView, currentApp);
-      suppressHash = false;
-    }
+    const nextApp = appId || null;
+    const restore = dir === "push" ? 0 : (scrollMemo[keyOf(view, nextApp)] || 0);
+    currentView = view;
+    currentApp = nextApp;
+    renderedHash = buildHash(currentView, currentApp);
 
-    scroll.classList.add("page-enter");
-    if (appId) scroll.classList.add("detail-enter");
-    buildSidebar();
-    bindEvents();
-    updateMobileTopbar();
-    updateTopbar();
-    updateTabs();
+    if (!fromHash && normHash(location.hash) !== renderedHash) {
+      navDepth++;
+      location.hash = renderedHash;
+    }
+    render(dir, restore);
   }
 
   function onHashChange() {
-    if (suppressHash) return;
+    if (normHash(location.hash) === renderedHash) return;
+    if (selfPop) selfPop = false; else navDepth = Math.max(0, navDepth - 1);
     const { view, appId } = parseHash();
     navigate(view || "discover", appId || null, true);
   }
 
-  // Modal
-  function showBrewModal(app) {
-    const overlay = $("#modalOverlay");
-    const modal = $("#modal");
-    const command = app.brew || app.installCommand;
-
-    modal.innerHTML = `
-      <button class="modal-close" data-action="close-modal">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-      <div class="modal-icon"${iconContainerStyle(app)}>${renderIcon(app)}</div>
-      <h3>Install ${app.name}</h3>
-      <p>${app.brew ? "Install via Homebrew with a single command. Make sure you have Homebrew installed on your Mac." : "Run this command to get started."}</p>
-      <div class="modal-brew-command" data-copy="${command}">
-        <span class="prompt">$</span>
-        <span class="cmd">${command}</span>
-        <span class="copy-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-primary" data-action="copy-and-close" data-copy="${command}">Copy Command</button>
-        ${app.downloadUrl ? `<a class="btn-secondary" href="${app.downloadUrl}" target="_blank" rel="noopener">${app.downloadUrl.endsWith(".dmg") || app.downloadUrl.includes(".dmg") ? "Download .dmg" : "Download"}</a>` : ""}
-      </div>
-      ${app.downloadUrl && (app.downloadUrl.endsWith(".dmg") || app.downloadUrl.includes(".dmg")) ? `
-      <div style="margin-top:14px;font-size:12px;color:var(--text-tertiary);line-height:1.5">
-        If macOS blocks the app on first launch, run:
-        <div class="brew-command" style="margin-top:8px;font-size:12px;padding:8px 12px" data-copy="xattr -cr /Applications/${app.name}.app">
-          <span class="prompt">$</span>
-          <span class="cmd">xattr -cr /Applications/${app.name}.app</span>
-          <span class="copy-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>
-        </div>
-      </div>` : ""}
-    `;
-
-    overlay.style.display = "flex";
-    requestAnimationFrame(() => overlay.classList.add("visible"));
-
-    overlay.onclick = (e) => {
-      if (e.target === overlay || e.target.closest("[data-action='close-modal']")) {
-        closeModal();
-      }
-      if (e.target.closest("[data-copy]")) {
-        const cmd = e.target.closest("[data-copy]").dataset.copy;
-        copyToClipboard(cmd);
-      }
-      if (e.target.closest("[data-action='copy-and-close']")) {
-        const cmd = e.target.closest("[data-action='copy-and-close']").dataset.copy;
-        copyToClipboard(cmd);
-        closeModal();
-      }
-    };
+  function goBack() {
+    if (navDepth > 0) {
+      navDepth--;
+      selfPop = true;
+      setTimeout(() => { selfPop = false; }, 700);
+      history.back();
+    } else {
+      navigate(currentApp ? currentView : "categories");
+    }
   }
 
-  function showBuyModal(app) {
-    const overlay = $("#modalOverlay");
-    const modal = $("#modal");
-    const url = getBuyUrl(app);
-    const storeName = (data.store && data.store.name) || "This store";
+  function render(dir, top) {
+    const scroll = $("#contentScroll");
+    let html;
+    if (currentApp) html = renderAppDetail(currentApp);
+    else if (currentView === "discover") html = renderDiscover();
+    else if (currentView === "categories") html = renderCategories();
+    else if (currentView === "saved") html = renderSaved();
+    else if (currentView === "search") html = renderSearchPage();
+    else html = renderCategory(currentView);
 
-    modal.innerHTML = `
-      <button class="modal-close" data-action="close-modal">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-      <div class="modal-icon"${iconContainerStyle(app)}>${renderIcon(app)}</div>
-      <h3>${app.name}</h3>
-      <div class="buy-modal-price">${app.price}</div>
-      <p>This is a paid app. You will be redirected to the developer's page to complete your purchase.</p>
-      <div class="buy-modal-link">
-        <a href="${url}" target="_blank" rel="noopener">${url}</a>
-      </div>
-      <div class="modal-actions">
-        <a class="btn-primary buy-modal-btn" href="${url}" target="_blank" rel="noopener">Go to Purchase Page</a>
-      </div>
-      <div class="buy-modal-disclaimer">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-        <span>${storeName} does not process payments or receive any commission from this purchase. All transactions occur directly on the developer's platform. Responsibility for the product, pricing, refunds, and support belongs entirely to the app owner.</span>
-      </div>
-    `;
+    scroll.innerHTML = `<div class="page enter-${reduceMotion ? "none" : dir || "none"}" data-page="${esc(currentView)}">${html}</div>`;
+    scroll.scrollTop = top || 0;
+    lastScrollY = scroll.scrollTop;
+    $("#bottomToolbar").classList.remove("minimized");
 
-    overlay.style.display = "flex";
-    requestAnimationFrame(() => overlay.classList.add("visible"));
+    bindCarousel();
+    markLoadedImages();
+    checkClamp();
+    updateTopbar();
+    updateTabs();
+    onScroll();
 
-    overlay.onclick = (e) => {
-      if (e.target === overlay || e.target.closest("[data-action='close-modal']")) {
-        closeModal();
-      }
-    };
+    if (currentView === "search" && !currentApp && focusSearchNext) {
+      focusSearchNext = false;
+      setTimeout(() => { const i = $("#searchPageInput"); if (i) i.focus(); }, 60);
+    }
   }
 
-  function closeModal() {
-    const overlay = $("#modalOverlay");
-    overlay.classList.remove("visible");
-    setTimeout(() => {
-      overlay.style.display = "none";
-    }, 300);
+  /* ------------------------------------------------------------------ *
+   * Navbar, tab bar, scroll behaviour
+   * ------------------------------------------------------------------ */
+  function viewTitle() {
+    const app = currentApp && findApp(currentApp);
+    if (app) return app.name;
+    return ({ discover: "Discover", categories: "Categories", saved: "Saved", search: "Search" })[currentView] || catName(currentView) || "Discover";
   }
 
-  function copyToClipboard(text) {
-    navigator.clipboard.writeText(text).then(() => {
-      showToast();
+  function updateTopbar() {
+    const title = $("#topbarTitle"), back = $("#topbarBack"), get = $("#navGet");
+    if (title) title.textContent = viewTitle();
+    const showBack = !!currentApp || !isTabRoot(currentView);
+    if (back) back.classList.toggle("hidden", !showBack);
+    const app = currentApp && findApp(currentApp);
+    if (get) {
+      get.dataset.app = app ? app.id : "";
+      get.textContent = app ? getButtonLabel(app) : "GET";
+    }
+    updateProfileAvatar();
+  }
+
+  function updateTabs() {
+    const dock = $("#bottomToolbar");
+    let want = currentView;
+    if (!isTabRoot(want)) want = "categories"; // halaman kategori & detail dari kategori
+    const tabs = $$(".tab-item", dock);
+    let idx = 0;
+    tabs.forEach((t, i) => {
+      const on = t.dataset.tab === want;
+      t.classList.toggle("active", on);
+      if (on) { idx = i; t.setAttribute("aria-current", "page"); } else t.removeAttribute("aria-current");
     });
+    dock.style.setProperty("--i", idx);
+  }
+
+  function onScroll() {
+    const scroll = $("#contentScroll"), nav = $("#navbar"), dock = $("#bottomToolbar");
+    if (!scroll || !nav) return;
+    const y = scroll.scrollTop;
+    nav.classList.toggle("scrolled", y > 2);
+
+    const navBottom = nav.getBoundingClientRect().bottom;
+    let showInline = false, showGet = false;
+    if (currentApp) {
+      const t = $(".app-detail-title");
+      const g = $(".app-detail-get-btn");
+      if (t) showInline = t.getBoundingClientRect().bottom < navBottom + 2;
+      if (g) showGet = g.getBoundingClientRect().bottom < navBottom + 2;
+    } else {
+      const lt = $("#largeTitle");
+      showInline = lt ? lt.getBoundingClientRect().bottom < navBottom + 4 : y > 60;
+    }
+    nav.classList.toggle("show-title", showInline);
+    $("#navGet").classList.toggle("hidden", !showGet);
+    $("#profileBtn").classList.toggle("hidden", showGet);
+
+    const dy = y - lastScrollY;
+    if (Math.abs(dy) > 6) {
+      if (dy > 0 && y > 90) dock.classList.add("minimized");
+      else if (dy < 0) dock.classList.remove("minimized");
+      lastScrollY = y;
+    }
+    if (y <= 20) dock.classList.remove("minimized");
+  }
+
+  function checkClamp() {
+    const t = $(".about-text");
+    const more = $(".about-more");
+    if (t && more && t.scrollHeight > t.clientHeight + 2) more.classList.remove("hidden");
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Carousel (scroll-snap native + dots + autoplay)
+   * ------------------------------------------------------------------ */
+  function bindCarousel() {
+    const track = $(".carousel-track");
+    if (!track) return;
+    const slides = $$(".hero", track);
+    const dots = $$(".carousel-dot");
+    if (slides.length <= 1) return;
+
+    let idx = 0, raf = 0, paused = false;
+    const step = () => slides[0].offsetWidth + 12;
+    const setDot = (i) => dots.forEach((d, j) => d.classList.toggle("active", j === i));
+    const goTo = (i) => {
+      i = ((i % slides.length) + slides.length) % slides.length;
+      track.scrollTo({ left: i * step(), behavior: reduceMotion ? "auto" : "smooth" });
+    };
+    const restart = () => {
+      clearInterval(carouselTimer);
+      if (reduceMotion) return;
+      carouselTimer = setInterval(() => { if (!document.hidden && !paused) goTo(idx + 1); }, 5000);
+    };
+
+    track.addEventListener("scroll", () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const i = Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / step())));
+        if (i !== idx) { idx = i; setDot(idx); }
+      });
+    }, { passive: true });
+
+    dots.forEach((d) => d.addEventListener("click", (e) => {
+      e.stopPropagation();
+      goTo(parseInt(d.dataset.slide, 10));
+      restart();
+    }));
+    track.addEventListener("touchstart", () => { paused = true; clearInterval(carouselTimer); }, { passive: true });
+    track.addEventListener("touchend", () => { paused = false; restart(); }, { passive: true });
+    restart();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Actions: GET / share / copy / external
+   * ------------------------------------------------------------------ */
+  function openExternal(url) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function handleGet(appId) {
+    const app = findApp(appId);
+    if (!app) return;
+    if (isPaidApp(app)) showBuyModal(app);
+    else if (app.brew || app.installCommand) showBrewModal(app);
+    else if (app.downloadUrl) openExternal(app.downloadUrl);
+    else if (app.homepage) openExternal(app.homepage);
+    else showToast("Tautan belum tersedia");
+  }
+
+  function shareApp(appId) {
+    const app = findApp(appId);
+    if (!app) return;
+    const url = location.href.split("#")[0] + buildHash(currentView, appId);
+    if (navigator.share) navigator.share({ title: app.name, text: app.subtitle, url }).catch(() => {});
+    else copyToClipboard(url, "Link copied");
+  }
+
+  function copyToClipboard(text, message) {
+    const done = () => showToast(message || "Copied to clipboard!");
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (e) {}
+      ta.remove();
+      done();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+    else fallback();
   }
 
   function showToast(message) {
     const toast = $("#brewToast");
     if (message) toast.querySelector("span").textContent = message;
     toast.classList.add("visible");
-    setTimeout(() => toast.classList.remove("visible"), 2000);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("visible"), 2000);
   }
 
-  // Event binding
-  function bindEvents() {
-    $$("[data-app]").forEach((el) => {
-      if (el.dataset.boundNav) return;
-      el.dataset.boundNav = "1";
-      el.addEventListener("click", (e) => {
-        if (e.target.closest("[data-action='get']")) return;
-        if (e.target.closest("a")) return;
-        navigate(currentView, el.dataset.app);
-      });
-    });
-
-    $$("[data-action='get']").forEach((btn) => {
-      if (btn.dataset.boundGet) return;
-      btn.dataset.boundGet = "1";
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const appId = btn.dataset.app;
-        const app = data.apps.find((a) => a.id === appId);
-        if (!app) return;
-        if (isPaidApp(app)) {
-          showBuyModal(app);
-        } else if (app.downloadUrl) {
-          window.open(app.downloadUrl, "_blank", "noopener");
-        } else if (app.brew || app.installCommand) {
-          showBrewModal(app);
-        } else if (app.homepage) {
-          window.open(app.homepage, "_blank", "noopener");
-        }
-      });
-    });
-
-    $$("[data-action='save']").forEach((btn) => {
-      if (btn.dataset.boundSave) return;
-      btn.dataset.boundSave = "1";
-      btn.addEventListener("click", e => { e.stopPropagation(); toggleSaved(btn.dataset.app); });
-    });
-
-    $$("[data-action='back']").forEach((btn) => {
-      if (btn.dataset.boundBack) return;
-      btn.dataset.boundBack = "1";
-      btn.addEventListener("click", () => navigate(currentView));
-    });
-
-    $$("[data-copy]").forEach((el) => {
-      if (el.dataset.boundCopy) return;
-      el.dataset.boundCopy = "1";
-      el.addEventListener("click", () => copyToClipboard(el.dataset.copy));
-    });
-
-    bindCarousel();
+  /* ------------------------------------------------------------------ *
+   * Sheets
+   * ------------------------------------------------------------------ */
+  function openSheet(html) {
+    const overlay = $("#modalOverlay");
+    clearTimeout(modalTimer);
+    $("#modal").innerHTML = html;
+    $("#modal").scrollTop = 0;
+    overlay.style.display = "flex";
+    requestAnimationFrame(() => requestAnimationFrame(() => overlay.classList.add("visible")));
   }
 
-  let carouselTimer = null;
+  function closeModal() {
+    const overlay = $("#modalOverlay");
+    if (!overlay.classList.contains("visible") && overlay.style.display !== "flex") return;
+    overlay.classList.remove("visible");
+    clearTimeout(modalTimer);
+    modalTimer = setTimeout(() => { overlay.style.display = "none"; }, 420);
+    if (profileDirty) { profileDirty = false; showToast("Profile updated"); }
+  }
 
-  function bindCarousel() {
-    const track = $(".carousel-track");
-    if (!track) return;
-    const slides = $$(".featured-banner", track);
-    const dots = $$(".carousel-dot");
-    if (slides.length <= 1) return;
+  const closeBtn = `<button class="glass-btn sheet-close" data-action="close-modal" aria-label="Close">${ic("close")}</button>`;
+  const copyIcon = `<span class="copy-icon">${ic("copy")}</span>`;
 
-    let current = 0;
+  function showBrewModal(app) {
+    const command = app.brew || app.installCommand;
+    const isDmg = app.downloadUrl && app.downloadUrl.includes(".dmg");
+    openSheet(`
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head"><span class="sheet-title"></span>${closeBtn}</div>
+      <div class="app-icon lg modal-icon"${iconContainerStyle(app)}>${renderIcon(app)}</div>
+      <h3>Install ${esc(app.name)}</h3>
+      <p>${app.brew ? "Install via Homebrew dengan satu perintah. Pastikan Homebrew sudah terpasang di Mac kamu." : "Jalankan perintah ini untuk mulai."}</p>
+      <div class="modal-brew-command" data-copy="${esc(command)}"><span class="prompt">$</span><span class="cmd">${esc(command)}</span>${copyIcon}</div>
+      <div class="modal-actions">
+        <button class="btn-primary" data-action="copy-and-close" data-copy="${esc(command)}">Copy Command</button>
+        ${app.downloadUrl ? `<a class="btn-secondary" href="${esc(app.downloadUrl)}" target="_blank" rel="noopener noreferrer">${isDmg ? "Download .dmg" : "Download"}</a>` : ""}
+      </div>
+      ${isDmg ? `<div class="modal-hint">Jika macOS memblokir aplikasi saat pertama dibuka, jalankan:
+        <div class="brew-command" data-copy="xattr -cr /Applications/${esc(app.name)}.app"><span class="prompt">$</span><span class="cmd">xattr -cr /Applications/${esc(app.name)}.app</span>${copyIcon}</div></div>` : ""}
+    `);
+  }
 
-    function goTo(i) {
-      current = ((i % slides.length) + slides.length) % slides.length;
-      track.style.transform = `translateX(-${current * 100}%)`;
-      dots.forEach((d, j) => d.classList.toggle("active", j === current));
+  function showBuyModal(app) {
+    const url = getBuyUrl(app);
+    const storeName = (data.store && data.store.name) || "This store";
+    openSheet(`
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head"><span class="sheet-title"></span>${closeBtn}</div>
+      <div class="app-icon lg modal-icon"${iconContainerStyle(app)}>${renderIcon(app)}</div>
+      <h3>${esc(app.name)}</h3>
+      <div class="buy-modal-price">${esc(app.price)}</div>
+      <p>Ini aplikasi berbayar. Kamu akan diarahkan ke halaman pengembang untuk menyelesaikan pembelian.</p>
+      <div class="buy-modal-link"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></div>
+      <div class="modal-actions">
+        <a class="btn-primary buy-modal-btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Go to Purchase Page</a>
+      </div>
+      <div class="buy-modal-disclaimer">
+        ${ic("info")}
+        <span>${esc(storeName)} tidak memproses pembayaran dan tidak menerima komisi dari pembelian ini. Semua transaksi terjadi langsung di platform pengembang. Tanggung jawab atas produk, harga, pengembalian dana, dan dukungan sepenuhnya ada pada pemilik aplikasi.</span>
+      </div>
+    `);
+  }
+
+  function setTheme(next) {
+    document.documentElement.setAttribute("data-theme", next);
+    store.set("theme", next);
+    const m = $('meta[name="theme-color"]');
+    if (m) m.setAttribute("content", next === "light" ? "#f2f2f7" : "#000000");
+    const seg = $(".seg");
+    if (seg) {
+      seg.dataset.active = next;
+      $$("button", seg).forEach((b) => b.classList.toggle("on", b.dataset.mode === next));
     }
-
-    dots.forEach((d) => {
-      d.addEventListener("click", (e) => {
-        e.stopPropagation();
-        goTo(parseInt(d.dataset.slide, 10));
-        resetAutoplay();
-      });
-    });
-
-    function resetAutoplay() {
-      clearInterval(carouselTimer);
-      carouselTimer = setInterval(() => goTo(current + 1), 5000);
-    }
-    resetAutoplay();
-
-    let touchStartX = 0;
-    let touchDeltaX = 0;
-    let dragging = false;
-
-    track.addEventListener("touchstart", (e) => {
-      touchStartX = e.touches[0].clientX;
-      touchDeltaX = 0;
-      dragging = true;
-      track.style.transition = "none";
-    }, { passive: true });
-
-    track.addEventListener("touchmove", (e) => {
-      if (!dragging) return;
-      touchDeltaX = e.touches[0].clientX - touchStartX;
-      const offset = -(current * 100) + (touchDeltaX / track.offsetWidth) * 100;
-      track.style.transform = `translateX(${offset}%)`;
-    }, { passive: true });
-
-    track.addEventListener("touchend", () => {
-      if (!dragging) return;
-      dragging = false;
-      track.style.transition = "transform 0.5s cubic-bezier(0.25, 1, 0.5, 1)";
-      if (touchDeltaX < -50) goTo(current + 1);
-      else if (touchDeltaX > 50) goTo(current - 1);
-      else goTo(current);
-      resetAutoplay();
-    });
   }
 
-  // Sidebar click
-  function bindSidebar() {
-    $("#sidebarNav").addEventListener("click", (e) => {
-      const item = e.target.closest(".nav-item");
-      if (!item) return;
-      navigate(item.dataset.view);
-      $("#sidebar").classList.remove("open");
-      $("#sidebarOverlay").classList.remove("open");
-    });
-  }
-
-  // Search
-  function bindSearch() {
-    const input = $("#searchInput");
-    let timeout;
-    input.addEventListener("input", () => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        const q = input.value.trim();
-        if (q.length > 0) {
-          searchQuery = q;
-          const scroll = $("#contentScroll");
-          scroll.scrollTop = 0;
-          scroll.innerHTML = renderSearch(q);
-          currentApp = null;
-          bindEvents();
-          updateTopbar();
-        } else if (currentView !== "search") navigate(currentView);
-      }, 250);
-    });
-  }
-
-  function updateTopbar() {
-    const title = $("#topbarTitle"), eyebrow = $("#topbarEyebrow"), back = $("#topbarBack");
-    if (!title) return;
-    const app = currentApp && data.apps.find(a => a.id === currentApp);
-    title.textContent = app ? app.name : ({discover:"Discover",categories:"Categories",saved:"Saved",search:"Search"}[currentView] || ((data.categories.find(c => c.id === currentView) || {}).name || "Discover"));
-    eyebrow.textContent = app ? "APP DETAILS" : "APP DISCOVERY";
-    back.classList.toggle("hidden", !app);
-    updateProfileAvatar();
-  }
-  function updateTabs() {
-    const tabs = $$(".tab-item");
-    const pill = $("#tabPill");
-    let activeTab = null;
-    const catIds = (data && data.categories || []).map(c => c.id);
-    // Prefer explicit main tabs; category pages light up Categories; detail keeps previous tab
-    let want = currentView;
-    if (catIds.includes(currentView)) want = "categories";
-    if (!["discover", "categories", "search", "saved"].includes(want)) want = "discover";
-
-    tabs.forEach(t => {
-      const on = t.dataset.tab === want;
-      t.classList.toggle("active", on);
-      if (on) activeTab = t;
-    });
-    if (!activeTab && tabs[0]) {
-      tabs[0].classList.add("active");
-      activeTab = tabs[0];
-    }
-    requestAnimationFrame(() => {
-      if (!pill || !activeTab) return;
-      const dock = $("#bottomToolbar");
-      if (!dock) return;
-      const dockRect = dock.getBoundingClientRect();
-      const tabRect = activeTab.getBoundingClientRect();
-      pill.style.width = tabRect.width + "px";
-      pill.style.height = tabRect.height + "px";
-      pill.style.transform = `translate3d(${tabRect.left - dockRect.left}px, ${tabRect.top - dockRect.top}px, 0)`;
-      pill.classList.add("ready");
-    });
-  }
   function openProfileModal() {
-    const overlay = $("#modalOverlay"), modal = $("#modal");
-    modal.innerHTML = `<button class="modal-close" data-action="close-modal">×</button><div class="profile-modal-head"><div class="profile-avatar-large">${(profile.name || "G").charAt(0).toUpperCase()}</div><h3>Your profile</h3><p>Preferensi tersimpan di perangkat ini.</p></div>
-      <label class="field-label">Display name<input id="profileName" value="${String(profile.name || "").replace(/&/g,"&amp;").replace(/"/g,"&quot;")}"></label>
-      <label class="field-label">Handle<input id="profileHandle" value="${String(profile.handle || "").replace(/&/g,"&amp;").replace(/"/g,"&quot;")}"></label>
-      <div class="profile-actions"><button class="btn-primary" id="saveProfile">Save profile</button><button class="btn-secondary" id="profileTheme">${document.documentElement.dataset.theme === "dark" ? "Switch to Light" : "Switch to Dark"} mode</button><button class="btn-secondary" id="profileSaved">View Saved apps</button></div>`;
-    overlay.style.display = "flex"; requestAnimationFrame(() => overlay.classList.add("visible"));
-    modal.querySelector("#saveProfile").onclick = () => {
-      profile.name = modal.querySelector("#profileName").value.trim() || "Guest User";
-      profile.handle = modal.querySelector("#profileHandle").value.trim() || "@guest";
-      localStorage.setItem("appProfile", JSON.stringify(profile)); updateProfileAvatar(); closeModal(); showToast("Profile updated");
-    };
-    modal.querySelector("#profileTheme").onclick = () => {
-      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-      document.documentElement.dataset.theme = next; localStorage.setItem("theme", next); closeModal(); navigate(currentView, currentApp);
-    };
-    modal.querySelector("#profileSaved").onclick = () => { closeModal(); navigate("saved"); };
-    overlay.onclick = e => { if (e.target === overlay || e.target.closest("[data-action='close-modal']")) closeModal(); };
-  }
-  function bindNewNavigation() {
-    $("#profileBtn").addEventListener("click", openProfileModal);
-    $("#topbarBack").addEventListener("click", () => navigate(currentView));
-    $("#bottomToolbar").addEventListener("click", e => {
-      const tab = e.target.closest("[data-tab]"); if (!tab) return;
-      if (tab.dataset.tab === "search") {
-        navigate("search");
-        setTimeout(() => $("#searchPageInput")?.focus(), 30);
-      } else navigate(tab.dataset.tab);
-    });
-    $("#sidebarNav").addEventListener("click", e => {
-      const item = e.target.closest("[data-view]"); if (item) navigate(item.dataset.view);
-    });
-    $("#contentScroll").addEventListener("input", e => {
-      if (e.target.id === "searchPageInput") {
-        const q = e.target.value.trim();
-        $("#searchResults").innerHTML = q ? renderSearch(q) : "";
-        bindEvents();
-      }
-    });
-    $("#contentScroll").addEventListener("click", e => {
-      const item = e.target.closest("[data-view]");
-      if (item) navigate(item.dataset.view);
-    });
+    const theme = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    profileDirty = false;
+    openSheet(`
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head"><span class="sheet-title">Profile</span>${closeBtn}</div>
+      <div class="profile-hero">
+        <div class="avatar-lg" id="profileAvatarLg">${esc(profileInitialOf(profile.name))}</div>
+        <div class="profile-name" id="profileNameLabel">${esc(profile.name || "Guest User")}</div>
+        <div class="profile-handle" id="profileHandleLabel">${esc(profile.handle || "@guest")}</div>
+      </div>
+      <div class="group">
+        <label class="field-row"><span>Name</span><input id="profileName" value="${esc(profile.name)}" maxlength="32" autocomplete="off" placeholder="Guest User"></label>
+        <label class="field-row"><span>Handle</span><input id="profileHandle" value="${esc(profile.handle)}" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@guest"></label>
+      </div>
+      <div class="group">
+        <div class="field-row"><span>Appearance</span>
+          <div class="seg" data-active="${theme}">
+            <span class="seg-thumb"></span>
+            <button class="${theme === "light" ? "on" : ""}" data-action="set-theme" data-mode="light">${ic("sun")}Light</button>
+            <button class="${theme === "dark" ? "on" : ""}" data-action="set-theme" data-mode="dark">${ic("moon")}Dark</button>
+          </div>
+        </div>
+      </div>
+      <div class="group">
+        <button class="field-row" data-action="open-saved"><span>Saved Apps</span><span class="row-trail">${savedApps.size}${ic("chev")}</span></button>
+      </div>
+      <button class="btn-primary sheet-done" data-action="close-modal">Done</button>
+    `);
   }
 
-  // Keyboard shortcuts
-  function bindKeyboard() {
+  /* ------------------------------------------------------------------ *
+   * Event wiring (delegasi, dipasang sekali)
+   * ------------------------------------------------------------------ */
+  function handleAction(el) {
+    switch (el.dataset.action) {
+      case "get": handleGet(el.dataset.app); return true;
+      case "save": toggleSaved(el.dataset.app); return true;
+      case "share": shareApp(el.dataset.app); return true;
+      case "more": {
+        const t = $(".about-text");
+        if (t) { const open = t.classList.toggle("clamped"); el.textContent = open ? "more" : "less"; }
+        return true;
+      }
+      case "clear-search": {
+        searchQuery = "";
+        const input = $("#searchPageInput");
+        if (input) { input.value = ""; input.focus(); }
+        $("#searchResults").innerHTML = renderSearch("");
+        el.classList.add("hidden");
+        return true;
+      }
+      case "suggest": {
+        searchQuery = el.dataset.q;
+        const input = $("#searchPageInput");
+        if (input) input.value = searchQuery;
+        $("#searchResults").innerHTML = renderSearch(searchQuery);
+        const clear = $(".search-clear");
+        if (clear) clear.classList.remove("hidden");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function bindGlobal() {
+    const scroll = $("#contentScroll");
+
+    scroll.addEventListener("click", (e) => {
+      const act = e.target.closest("[data-action]");
+      if (act && handleAction(act)) return;
+      if (e.target.closest("a")) return;
+      const copy = e.target.closest("[data-copy]");
+      if (copy) { copyToClipboard(copy.dataset.copy); return; }
+      const v = e.target.closest("[data-view]");
+      if (v) { navigate(v.dataset.view); return; }
+      const a = e.target.closest("[data-app]");
+      if (a) navigate(currentView, a.dataset.app);
+    });
+
+    scroll.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      const el = e.target.closest(".app-row, .hero");
+      if (el && e.target === el) { e.preventDefault(); navigate(currentView, el.dataset.app); }
+      if (e.target.id === "searchPageInput") e.target.blur();
+    });
+
+    scroll.addEventListener("input", (e) => {
+      if (e.target.id !== "searchPageInput") return;
+      searchQuery = e.target.value;
+      $("#searchResults").innerHTML = renderSearch(searchQuery);
+      const clear = $(".search-clear");
+      if (clear) clear.classList.toggle("hidden", !searchQuery);
+    });
+
+    scroll.addEventListener("scroll", () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; onScroll(); });
+    }, { passive: true });
+
+    $("#navGet").addEventListener("click", (e) => { e.stopPropagation(); handleGet(e.currentTarget.dataset.app); });
+    $("#profileBtn").addEventListener("click", openProfileModal);
+    $("#topbarBack").addEventListener("click", goBack);
+
+    $("#bottomToolbar").addEventListener("click", (e) => {
+      const tab = e.target.closest("[data-tab]");
+      if (!tab) return;
+      const v = tab.dataset.tab;
+      if (v === "search") focusSearchNext = true;
+      if (currentView === v && !currentApp) {
+        scroll.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+        if (v === "search") { const i = $("#searchPageInput"); if (i) i.focus(); focusSearchNext = false; }
+        return;
+      }
+      navigate(v);
+    });
+
+    // Sheet: satu listener untuk semua jenis modal.
+    const overlay = $("#modalOverlay"), modal = $("#modal");
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) { closeModal(); return; }
+      const act = e.target.closest("[data-action]");
+      if (act) {
+        switch (act.dataset.action) {
+          case "close-modal": closeModal(); break;
+          case "copy-and-close": copyToClipboard(act.dataset.copy); closeModal(); break;
+          case "set-theme": setTheme(act.dataset.mode); break;
+          case "open-saved": closeModal(); navigate("saved"); break;
+        }
+        return;
+      }
+      const copy = e.target.closest("[data-copy]");
+      if (copy) copyToClipboard(copy.dataset.copy);
+    });
+
+    modal.addEventListener("input", (e) => {
+      if (e.target.id === "profileName") {
+        profile.name = e.target.value.trim() || "Guest User";
+        const l = $("#profileNameLabel"), a = $("#profileAvatarLg");
+        if (l) l.textContent = profile.name;
+        if (a) a.textContent = profileInitialOf(profile.name);
+      } else if (e.target.id === "profileHandle") {
+        profile.handle = normalizeHandle(e.target.value);
+        const l = $("#profileHandleLabel");
+        if (l) l.textContent = profile.handle;
+      } else return;
+      profileDirty = true;
+      store.set("appProfile", JSON.stringify(profile));
+      updateProfileAvatar();
+    });
+    modal.addEventListener("focusout", (e) => {
+      if (e.target.id === "profileHandle") e.target.value = normalizeHandle(e.target.value);
+    });
+
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        closeModal();
-        if (currentApp) navigate(currentView);
+        if ($("#modalOverlay").classList.contains("visible")) closeModal();
+        else if (currentApp) goBack();
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        $("#searchInput").focus();
+        focusSearchNext = true;
+        if (currentView === "search" && !currentApp) { const i = $("#searchPageInput"); if (i) i.focus(); focusSearchNext = false; }
+        else navigate("search");
       }
     });
+
+    window.addEventListener("hashchange", onHashChange);
   }
 
-  // Init
+  /* ------------------------------------------------------------------ *
+   * Init
+   * ------------------------------------------------------------------ */
   async function init() {
     try {
       const cacheBust = Math.floor(Date.now() / 300000);
       const resp = await fetch("apps.json?v=" + cacheBust);
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
       data = await resp.json();
       data.apps = Array.isArray(data.apps) ? data.apps : [];
       data.categories = Array.isArray(data.categories) ? data.categories : [];
-    } catch {
-      $("#contentScroll").innerHTML = `
-        <div class="empty-state">
-          <div class="empty-state-icon">⚠️</div>
-          <h3>Failed to load apps</h3>
-          <p>Could not fetch apps.json. Make sure the file exists.</p>
-        </div>`;
+    } catch (err) {
+      $("#contentScroll").innerHTML = `<div class="page">${emptyState("warn", "Failed to load apps", "Tidak bisa memuat apps.json. Pastikan file ada di folder yang sama.")}</div>`;
       return;
     }
 
-    buildSidebar();
-    window.addEventListener("hashchange", onHashChange);
-    window.addEventListener("resize", () => requestAnimationFrame(updateTabs));
-    const initial = parseHash();
-    navigate(initial.view || "discover", initial.appId || null);
-    bindSearch();
-    bindKeyboard();
-    bindNewNavigation();
-    window.addEventListener("resize", () => updateTabs());
+    bindGlobal();
     updateProfileAvatar();
-    requestAnimationFrame(() => requestAnimationFrame(updateTabs));
+    const initial = parseHash();
+    navigate(initial.view || "discover", initial.appId || null, true, "none");
   }
 
-  function updateMobileTopbar() {
-    const backBtn = $("#topbarBack");
-    if (backBtn) backBtn.classList.toggle("hidden", !currentApp);
-  }
-
-  function bindMobileMenu() {
-    const menuBtn = $("#mobileMenuBtn");
-    const backBtn = $("#mobileBackBtn");
-    const sidebar = $("#sidebar");
-    const overlay = $("#sidebarOverlay");
-    const scroll = $("#contentScroll");
-    if (!menuBtn || !sidebar || !overlay) return;
-
-    menuBtn.addEventListener("click", () => {
-      sidebar.classList.toggle("open");
-      overlay.classList.toggle("open");
-    });
-
-    overlay.addEventListener("click", () => {
-      sidebar.classList.remove("open");
-      overlay.classList.remove("open");
-    });
-
-    backBtn.addEventListener("click", () => {
-      navigate(currentView);
-    });
-
-    let lastScrollY = 0;
-    let fadeTimer = null;
-    scroll.addEventListener("scroll", () => {
-      const y = scroll.scrollTop;
-      if (y > lastScrollY && y > 60) {
-        menuBtn.classList.add("faded");
-        backBtn.classList.add("faded");
-      } else {
-        menuBtn.classList.remove("faded");
-        backBtn.classList.remove("faded");
-      }
-      lastScrollY = y;
-      clearTimeout(fadeTimer);
-      fadeTimer = setTimeout(() => {
-        menuBtn.classList.remove("faded");
-        backBtn.classList.remove("faded");
-      }, 1500);
-    }, { passive: true });
-  }
-
-  function bindThemeToggle() {
-    const btn = $("#themeToggle");
-    const label = btn.querySelector(".theme-label");
-
-    function updateLabel() {
-      const current = document.documentElement.getAttribute("data-theme");
-      label.textContent = current === "dark" ? "Light Mode" : "Dark Mode";
-    }
-    updateLabel();
-
-    btn.addEventListener("click", () => {
-      const current = document.documentElement.getAttribute("data-theme");
-      const next = current === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      localStorage.setItem("theme", next);
-      updateLabel();
-      navigate(currentView, currentApp);
-    });
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
 })();
