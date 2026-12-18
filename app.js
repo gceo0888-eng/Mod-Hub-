@@ -310,6 +310,9 @@
     if (carouselTimer) { clearInterval(carouselTimer); carouselTimer = null; }
     const scroll = $("#contentScroll");
     scroll.scrollTop = 0;
+    scroll.classList.remove("page-enter", "detail-enter");
+    // Force a layout pass so repeated taps replay the transition reliably in WebView.
+    void scroll.offsetWidth;
 
     if (appId) {
       currentApp = appId;
@@ -333,6 +336,8 @@
       suppressHash = false;
     }
 
+    scroll.classList.add("page-enter");
+    if (appId) scroll.classList.add("detail-enter");
     buildSidebar();
     bindEvents();
     updateMobileTopbar();
