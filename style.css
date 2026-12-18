@@ -2264,3 +2264,404 @@ button,a,.app-row,.category-tile{-webkit-tap-highlight-color:transparent;touch-a
   .bottom-toolbar.liquid-dock,.topbar,.modal{background:rgba(32,35,42,.97)!important}
   [data-theme="light"] .bottom-toolbar.liquid-dock,[data-theme="light"] .topbar,[data-theme="light"] .modal{background:rgba(250,250,253,.97)!important}
 }
+
+/* ================================================================
+   TRUE LIQUID GLASS — LIGHT + DARK
+   Force real transparency so backdrop blur is visible
+   ================================================================ */
+
+/* Soft colorful base so glass can refract something */
+body{
+  background: var(--bg-primary) !important;
+}
+body::before{
+  content:"" !important;
+  position:fixed !important;
+  inset:-20% !important;
+  z-index:-1 !important;
+  pointer-events:none !important;
+  background:
+    radial-gradient(ellipse 70% 50% at 15% 10%, rgba(80,140,255,.35), transparent 55%),
+    radial-gradient(ellipse 60% 45% at 90% 25%, rgba(180,100,255,.28), transparent 50%),
+    radial-gradient(ellipse 55% 40% at 50% 95%, rgba(0,200,220,.22), transparent 55%),
+    radial-gradient(ellipse 40% 30% at 70% 70%, rgba(255,120,160,.12), transparent 50%) !important;
+  filter: blur(60px) saturate(1.3) !important;
+  opacity: 1 !important;
+}
+[data-theme="light"] body::before{
+  background:
+    radial-gradient(ellipse 70% 50% at 12% 8%, rgba(100,160,255,.38), transparent 55%),
+    radial-gradient(ellipse 55% 40% at 92% 20%, rgba(190,120,255,.30), transparent 50%),
+    radial-gradient(ellipse 50% 35% at 45% 95%, rgba(0,190,200,.20), transparent 55%),
+    radial-gradient(ellipse 40% 30% at 75% 65%, rgba(255,140,170,.14), transparent 50%) !important;
+  opacity: .85 !important;
+  filter: blur(70px) saturate(1.2) !important;
+}
+
+/* Page content background must stay transparent so glass works */
+.app-store.ios-store,
+.content,
+.content-scroll{
+  background: transparent !important;
+}
+
+/* ---------- TOP BAR: real glass ---------- */
+.topbar{
+  background: rgba(40, 44, 54, 0.38) !important;
+  -webkit-backdrop-filter: blur(48px) saturate(220%) contrast(1.08) !important;
+  backdrop-filter: blur(48px) saturate(220%) contrast(1.08) !important;
+  border: 1px solid rgba(255,255,255,0.28) !important;
+  box-shadow:
+    0 12px 40px rgba(0,0,0,.22),
+    inset 0 1px 0 rgba(255,255,255,.32),
+    inset 0 -1px 0 rgba(255,255,255,.06) !important;
+}
+[data-theme="light"] .topbar{
+  background: rgba(255, 255, 255, 0.42) !important;
+  -webkit-backdrop-filter: blur(48px) saturate(200%) contrast(1.05) !important;
+  backdrop-filter: blur(48px) saturate(200%) contrast(1.05) !important;
+  border: 1px solid rgba(255,255,255,0.72) !important;
+  box-shadow:
+    0 10px 36px rgba(30,50,90,.10),
+    inset 0 1px 0 rgba(255,255,255,.9),
+    inset 0 -1px 0 rgba(255,255,255,.35) !important;
+}
+
+/* ---------- BOTTOM DOCK: real glass ---------- */
+.bottom-toolbar.liquid-dock{
+  background: rgba(42, 46, 58, 0.40) !important;
+  -webkit-backdrop-filter: blur(52px) saturate(240%) contrast(1.1) !important;
+  backdrop-filter: blur(52px) saturate(240%) contrast(1.1) !important;
+  border: 1px solid rgba(255,255,255,0.30) !important;
+  box-shadow:
+    0 20px 50px rgba(0,0,0,.30),
+    0 6px 16px rgba(0,0,0,.16),
+    inset 0 1.5px 0 rgba(255,255,255,.36),
+    inset 0 -1px 0 rgba(255,255,255,.08) !important;
+}
+[data-theme="light"] .bottom-toolbar.liquid-dock{
+  background: rgba(255, 255, 255, 0.45) !important;
+  -webkit-backdrop-filter: blur(52px) saturate(220%) contrast(1.06) !important;
+  backdrop-filter: blur(52px) saturate(220%) contrast(1.06) !important;
+  border: 1px solid rgba(255,255,255,0.85) !important;
+  box-shadow:
+    0 18px 48px rgba(30,50,90,.14),
+    0 4px 14px rgba(30,50,90,.08),
+    inset 0 1.5px 0 #fff,
+    inset 0 -1px 0 rgba(255,255,255,.4) !important;
+}
+
+/* Sliding pill also glass */
+.tab-pill{
+  background: rgba(255,255,255,0.18) !important;
+  border: 1px solid rgba(255,255,255,0.28) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.4),
+    0 4px 16px rgba(10,132,255,.12) !important;
+}
+[data-theme="light"] .tab-pill{
+  background: rgba(10,132,255,0.14) !important;
+  border: 1px solid rgba(10,132,255,0.18) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.7),
+    0 3px 12px rgba(10,132,255,.10) !important;
+}
+
+/* Modal glass */
+.modal{
+  background: rgba(36, 40, 50, 0.55) !important;
+  -webkit-backdrop-filter: blur(52px) saturate(220%) !important;
+  backdrop-filter: blur(52px) saturate(220%) !important;
+  border: 1px solid rgba(255,255,255,0.26) !important;
+}
+[data-theme="light"] .modal{
+  background: rgba(255, 255, 255, 0.55) !important;
+  -webkit-backdrop-filter: blur(52px) saturate(200%) !important;
+  backdrop-filter: blur(52px) saturate(200%) !important;
+  border: 1px solid rgba(255,255,255,0.8) !important;
+}
+
+/* Category tiles / info cards / search field — glass too */
+.category-tile,
+.info-item,
+.app-detail-stats,
+.search-page-box input{
+  background: rgba(255,255,255,0.08) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(170%) !important;
+  backdrop-filter: blur(24px) saturate(170%) !important;
+  border: 1px solid rgba(255,255,255,0.16) !important;
+}
+[data-theme="light"] .category-tile,
+[data-theme="light"] .info-item,
+[data-theme="light"] .app-detail-stats,
+[data-theme="light"] .search-page-box input{
+  background: rgba(255,255,255,0.48) !important;
+  border: 1px solid rgba(255,255,255,0.7) !important;
+  box-shadow: 0 6px 20px rgba(30,50,90,.06), inset 0 1px 0 rgba(255,255,255,.8) !important;
+}
+
+/* Featured app strip inside banner */
+.featured-app-row{
+  background: rgba(16,18,26,0.38) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  border: 1px solid rgba(255,255,255,0.22) !important;
+}
+
+/* Ensure text remains readable on glass */
+[data-theme="light"] .topbar .brand-lockup h1,
+[data-theme="light"] .topbar .eyebrow{
+  color: #1d1d1f !important;
+}
+[data-theme="light"] .tab-item{
+  color: rgba(30,35,45,0.55) !important;
+}
+[data-theme="light"] .tab-item.active{
+  color: #0a84ff !important;
+}
+
+/* Fallback only when blur truly unsupported */
+@supports not ((backdrop-filter: blur(1px))) {
+  .topbar{ background: rgba(28,30,36,0.92) !important; }
+  .bottom-toolbar.liquid-dock{ background: rgba(28,30,36,0.92) !important; }
+  .modal{ background: rgba(28,30,36,0.94) !important; }
+  [data-theme="light"] .topbar,
+  [data-theme="light"] .bottom-toolbar.liquid-dock,
+  [data-theme="light"] .modal{
+    background: rgba(250,251,255,0.92) !important;
+  }
+}
+
+/* ============================================================
+   TRUE LIQUID GLASS — light + dark (final override)
+   Semi-transparent surfaces so backdrop blur is always visible
+   ============================================================ */
+:root{
+  --ios-blur: blur(48px) saturate(200%) brightness(1.05);
+  --ios-blur-strong: blur(56px) saturate(220%) brightness(1.06);
+}
+
+/* Ambient glow so glass has something to refract */
+body::before{
+  content:"" !important;
+  position:fixed !important;
+  inset:-20% !important;
+  z-index:-1 !important;
+  pointer-events:none !important;
+  background:
+    radial-gradient(ellipse 70% 50% at 15% 10%, rgba(80,140,255,.28), transparent 50%),
+    radial-gradient(ellipse 60% 45% at 90% 25%, rgba(160,100,255,.22), transparent 48%),
+    radial-gradient(ellipse 55% 40% at 50% 95%, rgba(0,200,220,.16), transparent 50%),
+    radial-gradient(ellipse 40% 30% at 70% 70%, rgba(255,120,180,.10), transparent 55%) !important;
+  filter: blur(40px) !important;
+  opacity: 1 !important;
+}
+[data-theme="light"] body::before{
+  background:
+    radial-gradient(ellipse 70% 50% at 12% 8%, rgba(90,150,255,.22), transparent 52%),
+    radial-gradient(ellipse 55% 40% at 92% 20%, rgba(180,120,255,.16), transparent 50%),
+    radial-gradient(ellipse 50% 35% at 45% 95%, rgba(0,190,210,.12), transparent 52%),
+    radial-gradient(ellipse 35% 28% at 75% 65%, rgba(255,140,180,.08), transparent 55%) !important;
+  opacity: .9 !important;
+}
+
+/* TOP BAR — floating liquid glass both themes */
+.topbar{
+  background: rgba(40, 44, 54, 0.42) !important;
+  -webkit-backdrop-filter: var(--ios-blur-strong) !important;
+  backdrop-filter: var(--ios-blur-strong) !important;
+  border: 1px solid rgba(255,255,255,0.28) !important;
+  box-shadow:
+    0 12px 40px rgba(0,0,0,.22),
+    inset 0 1px 0 rgba(255,255,255,.35),
+    inset 0 -1px 0 rgba(255,255,255,.06) !important;
+}
+[data-theme="light"] .topbar{
+  background: rgba(255, 255, 255, 0.38) !important;
+  border: 1px solid rgba(255,255,255,0.72) !important;
+  box-shadow:
+    0 12px 36px rgba(30,50,90,.10),
+    0 2px 8px rgba(30,50,90,.04),
+    inset 0 1px 0 rgba(255,255,255,.9),
+    inset 0 -0.5px 0 rgba(0,0,0,.04) !important;
+}
+.topbar::before{
+  background: linear-gradient(125deg, rgba(255,255,255,.32), transparent 32%, transparent 68%, rgba(255,255,255,.10)) !important;
+  opacity: .85 !important;
+}
+
+/* BOTTOM DOCK — full liquid glass capsule */
+.bottom-toolbar.liquid-dock{
+  background: rgba(42, 46, 56, 0.40) !important;
+  -webkit-backdrop-filter: var(--ios-blur-strong) !important;
+  backdrop-filter: var(--ios-blur-strong) !important;
+  border: 1px solid rgba(255,255,255,0.30) !important;
+  box-shadow:
+    0 18px 48px rgba(0,0,0,.30),
+    0 4px 14px rgba(0,0,0,.14),
+    inset 0 1.5px 0 rgba(255,255,255,.38),
+    inset 0 -1px 0 rgba(255,255,255,.08) !important;
+}
+[data-theme="light"] .bottom-toolbar.liquid-dock{
+  background: rgba(255, 255, 255, 0.36) !important;
+  border: 1px solid rgba(255,255,255,0.78) !important;
+  box-shadow:
+    0 16px 42px rgba(30,50,90,.12),
+    0 3px 10px rgba(30,50,90,.05),
+    inset 0 1.5px 0 rgba(255,255,255,.95),
+    inset 0 -1px 0 rgba(0,0,0,.03) !important;
+}
+.bottom-toolbar.liquid-dock::before{
+  background: linear-gradient(130deg, rgba(255,255,255,.30), transparent 30%, transparent 70%, rgba(255,255,255,.10)) !important;
+  opacity: .9 !important;
+}
+
+/* Sliding pill — glass highlight */
+.tab-pill{
+  background: linear-gradient(155deg, rgba(255,255,255,.28), rgba(255,255,255,.10)) !important;
+  border: 1px solid rgba(255,255,255,.32) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.40),
+    0 4px 16px rgba(10,132,255,.14) !important;
+}
+[data-theme="light"] .tab-pill{
+  background: linear-gradient(155deg, rgba(255,255,255,.72), rgba(255,255,255,.38)) !important;
+  border: 1px solid rgba(255,255,255,.9) !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 3px 12px rgba(10,132,255,.12),
+    0 1px 4px rgba(0,0,0,.04) !important;
+}
+[data-theme="light"] .tab-item{ color: rgba(30,38,50,.55) !important; }
+[data-theme="light"] .tab-item.active{ color: #0a84ff !important; }
+.tab-item.active{ color: #fff !important; background: transparent !important; box-shadow: none !important; }
+
+/* Modal sheet */
+.modal{
+  background: rgba(38, 42, 52, 0.48) !important;
+  -webkit-backdrop-filter: var(--ios-blur-strong) !important;
+  backdrop-filter: var(--ios-blur-strong) !important;
+  border: 1px solid rgba(255,255,255,.28) !important;
+  box-shadow: 0 28px 80px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.28) !important;
+}
+[data-theme="light"] .modal{
+  background: rgba(255, 255, 255, 0.42) !important;
+  border: 1px solid rgba(255,255,255,.85) !important;
+  box-shadow: 0 24px 64px rgba(30,50,90,.14), inset 0 1px 0 #fff !important;
+}
+.modal-overlay{
+  background: rgba(0,0,0,.32) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+}
+[data-theme="light"] .modal-overlay{
+  background: rgba(20,30,50,.18) !important;
+}
+
+/* Category tiles + info cards — frosted glass */
+.category-tile,
+.info-item,
+.app-detail-stats{
+  background: rgba(48, 52, 62, 0.38) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  border: 1px solid rgba(255,255,255,.18) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 8px 22px rgba(0,0,0,.08) !important;
+}
+[data-theme="light"] .category-tile,
+[data-theme="light"] .info-item,
+[data-theme="light"] .app-detail-stats{
+  background: rgba(255, 255, 255, 0.42) !important;
+  border: 1px solid rgba(255,255,255,.75) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 6px 18px rgba(30,50,90,.06) !important;
+}
+
+/* Search field glass */
+.search-page-box input,
+.search-box input{
+  background: rgba(48, 52, 62, 0.40) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(170%) !important;
+  backdrop-filter: blur(24px) saturate(170%) !important;
+  border: 1px solid rgba(255,255,255,.16) !important;
+}
+[data-theme="light"] .search-page-box input,
+[data-theme="light"] .search-box input{
+  background: rgba(255, 255, 255, 0.45) !important;
+  border: 1px solid rgba(255,255,255,.8) !important;
+}
+
+/* Featured strip inside banner */
+.featured-app-row{
+  background: rgba(16, 18, 26, 0.42) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  border: 1px solid rgba(255,255,255,.22) !important;
+}
+[data-theme="light"] .featured-app-row{
+  background: rgba(255, 255, 255, 0.28) !important;
+  border: 1px solid rgba(255,255,255,.45) !important;
+}
+
+/* Content background must stay transparent so glass refracts body::before */
+.content,
+.content-scroll,
+.app-store{
+  background: transparent !important;
+}
+html, body{
+  background: var(--bg-primary) !important;
+}
+
+/* Light theme page text contrast on translucent chrome */
+[data-theme="light"] .topbar .brand-lockup h1{ color: #111 !important; }
+[data-theme="light"] .topbar .eyebrow{ color: #0a84ff !important; }
+
+/* GET buttons — soft glass tint */
+.get-btn{
+  background: rgba(10,132,255,.14) !important;
+  color: var(--accent) !important;
+  border: 0 !important;
+}
+[data-theme="light"] .get-btn{
+  background: rgba(0,122,255,.12) !important;
+  color: #007aff !important;
+}
+
+/* Smoother iOS page transitions */
+.content-scroll.page-enter{
+  animation: iosSpringIn .42s cubic-bezier(.22,.85,.2,1) both !important;
+}
+.content-scroll.detail-enter{
+  animation: iosDetailSpring .48s cubic-bezier(.2,.88,.15,1) both !important;
+}
+@keyframes iosSpringIn{
+  0%{ opacity:.35; transform: translate3d(0,18px,0) scale(.985); filter: blur(5px); }
+  100%{ opacity:1; transform: translate3d(0,0,0) scale(1); filter: blur(0); }
+}
+@keyframes iosDetailSpring{
+  0%{ opacity:.2; transform: translate3d(22px,6px,0) scale(.97); filter: blur(6px); }
+  100%{ opacity:1; transform: translate3d(0,0,0) scale(1); filter: blur(0); }
+}
+
+/* Pill motion already springy — ensure no theme kills it */
+.tab-pill{
+  transition:
+    transform .44s cubic-bezier(.32,.72,.18,1.12),
+    width .44s cubic-bezier(.32,.72,.18,1.12),
+    height .44s cubic-bezier(.32,.72,.18,1.12),
+    opacity .22s ease !important;
+}
+
+/* Fallback when backdrop-filter unsupported */
+@supports not ((backdrop-filter: blur(1px))){
+  .topbar{ background: rgba(32,35,42,.94) !important; }
+  .bottom-toolbar.liquid-dock{ background: rgba(32,35,42,.94) !important; }
+  .modal{ background: rgba(32,35,42,.96) !important; }
+  [data-theme="light"] .topbar,
+  [data-theme="light"] .bottom-toolbar.liquid-dock,
+  [data-theme="light"] .modal{
+    background: rgba(250,251,255,.94) !important;
+  }
+}
