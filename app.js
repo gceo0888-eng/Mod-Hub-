@@ -615,7 +615,25 @@
     updateProfileAvatar();
   }
   function updateTabs() {
-    $$(".tab-item").forEach(t => t.classList.toggle("active", t.dataset.tab === currentView));
+    const tabs = $$(".tab-item");
+    const pill = $("#tabPill");
+    let activeTab = null;
+    tabs.forEach(t => {
+      const isActive = t.dataset.tab === currentView;
+      t.classList.toggle("active", isActive);
+      if (isActive) activeTab = t;
+    });
+    if (pill && activeTab) {
+      const dock = $("#bottomToolbar");
+      const dockRect = dock.getBoundingClientRect();
+      const tabRect = activeTab.getBoundingClientRect();
+      const left = tabRect.left - dockRect.left;
+      const top = tabRect.top - dockRect.top;
+      pill.style.width = tabRect.width + "px";
+      pill.style.height = tabRect.height + "px";
+      pill.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+      pill.classList.add("ready");
+    }
   }
   function openProfileModal() {
     const overlay = $("#modalOverlay"), modal = $("#modal");
@@ -696,12 +714,14 @@
 
     buildSidebar();
     window.addEventListener("hashchange", onHashChange);
+    window.addEventListener("resize", () => requestAnimationFrame(updateTabs));
     const initial = parseHash();
     navigate(initial.view || "discover", initial.appId || null);
     bindSearch();
     bindKeyboard();
     bindNewNavigation();
     updateProfileAvatar();
+    requestAnimationFrame(() => requestAnimationFrame(updateTabs));
   }
 
   function updateMobileTopbar() {
