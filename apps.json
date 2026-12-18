@@ -1,366 +1,408 @@
-(function () {
-  var saved = localStorage.getItem("theme");
-  if (!saved) saved = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", saved);
-})();
-
-(function () {
-  "use strict";
-
-  let data = null;
-  let currentView = "discover";
-  let currentApp = null;
-  let currentTab = "discover";
-  let carouselTimer = null;
-  let suppressHash = false;
-
-  const $ = (sel, ctx = document) => ctx.querySelector(sel);
-  const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
-
-  const PROFILE_KEY = "appetit_profile_v1";
-  const SAVED_KEY = "appetit_saved_v1";
-
-  const getProfile = () => {
-    try { return JSON.parse(localStorage.getItem(PROFILE_KEY)) || { name: "Member", handle: "@user" }; }
-    catch { return { name: "Member", handle: "@user" }; }
-  };
-
-  const setProfile = (p) => {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
-    syncProfileUI();
-  };
-
-  const getSavedIds = () => {
-    try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; }
-    catch { return []; }
-  };
-
-  const toggleSaved = (appId) => {
-    const list = getSavedIds();
-    const i = list.indexOf(appId);
-    if (i >= 0) list.splice(i, 1); else list.unshift(appId);
-    localStorage.setItem(SAVED_KEY, JSON.stringify(list));
-  };
-
-  const syncProfileUI = () => {
-    const p = getProfile();
-    const el = $("#profileInitial");
-    if (el) el.textContent = (p.name || "U").trim().charAt(0).toUpperCase() || "U";
-  };
-
-  const icons = {
-    discover: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>`,
-    macos: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
-    web: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
-    "developer-tools": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
-    cli: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
-    games: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="3"/><line x1="6" y1="10" x2="6" y2="14"/><line x1="4" y1="12" x2="8" y2="12"/><circle cx="16" cy="10" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/></svg>`,
-    productivity: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>`,
-  };
-
-  const formatNumber = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
-  const isPaidApp = (app) => app.price && !["free", "Free"].includes(app.price);
-  const getBuyUrl = (app) => app.buyUrl || app.homepage || app.github;
-  const getButtonLabel = (app) => isPaidApp(app) ? app.price : (app.brew || app.downloadUrl || app.installCommand ? "Get" : "View");
-
-  const renderIcon = (app) => app.icon
-    ? `<img src="${app.icon}" alt="${app.name}" onerror="this.parentElement.innerHTML='${app.iconEmoji || "📦"}'">`
-    : (app.iconEmoji || "📦");
-
-  const starBadge = (stars) => `<span class="star-count"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>${formatNumber(stars)}</span>`;
-
-  const appRow = (app) => `
-    <div class="app-row" data-app="${app.id}">
-      <div class="app-icon">${renderIcon(app)}</div>
-      <div class="app-info">
-        <div class="app-name">${app.name}</div>
-        <div class="app-subtitle">${app.subtitle}</div>
-        <div class="app-meta">
-          <span class="app-meta-tag">${app.platform}</span>
-          ${app.stars ? starBadge(app.stars) : ""}
-        </div>
-      </div>
-      <button class="get-btn" data-action="get" data-app="${app.id}">${getButtonLabel(app)}</button>
-    </div>`;
-
-  const appCard = (app, i) => {
-    const p = [["#102542", "#1f4e78", "#2d1e4f"], ["#1b1f3a", "#3d2c8d", "#142850"], ["#0e2933", "#1b5e63", "#2b2d42"], ["#25163a", "#5a189a", "#10002b"]][i % 4];
-    const shot = app.screenshots && app.screenshots[0] ? `<img class="card-screenshot" src="${app.screenshots[0]}" alt="${app.name}" loading="lazy">` : "";
-    return `<div class="card" data-app="${app.id}"><div class="card-image"><div class="card-image-bg" style="background:linear-gradient(135deg,${p[0]},${p[1]},${p[2]})">${shot}<div class="card-icon-fallback">${renderIcon(app)}</div></div></div><div class="card-body"><div class="card-label">${app.platform}</div><div class="card-title">${app.name}</div><div class="card-subtitle">${app.subtitle}</div></div></div>`;
-  };
-
-  function buildSidebar() {
-    const cats = [
-      { id: "macos", name: "macOS Apps" },
-      { id: "web", name: "Web Apps" },
-      { id: "developer-tools", name: "Developer Tools" },
-      { id: "cli", name: "CLI Apps" },
-      { id: "productivity", name: "Productivity" },
-      { id: "games", name: "Games" },
-    ];
-    let html = `<div class="nav-item${currentView === "discover" ? " active" : ""}" data-view="discover"><span class="nav-icon">${icons.discover}</span>Discover</div>`;
-    html += `<div class="nav-separator"></div><div class="nav-section-label">Categories</div>`;
-    cats.forEach((c) => {
-      html += `<div class="nav-item${currentView === c.id ? " active" : ""}" data-view="${c.id}"><span class="nav-icon">${icons[c.id] || icons.discover}</span>${c.name}</div>`;
-    });
-    $("#sidebarNav").innerHTML = html;
-  }
-
-  const renderFeaturedBanner = (f) => {
-    const app = data.apps.find((a) => a.id === f.id);
-    return `<div class="featured-banner" data-app="${f.id}"><div class="featured-content"><div class="featured-label">${f.headline}</div><div class="featured-title">${f.title}</div><div class="featured-subtitle">${f.subtitle}</div>${app ? `<div class="featured-app-row"><div class="featured-app-icon">${renderIcon(app)}</div><div class="featured-app-info"><div class="featured-app-name">${app.name}</div><div class="featured-app-sub">${app.subtitle}</div></div><button class="featured-get-btn" data-action="get" data-app="${app.id}">${getButtonLabel(app)}</button></div>` : ""}</div></div>`;
-  };
-
-  const renderDiscover = () => {
-    const list = Array.isArray(data.featured) ? data.featured : [data.featured];
-    const dots = list.length > 1 ? `<div class="carousel-dots">${list.map((_, i) => `<button class="carousel-dot${i === 0 ? " active" : ""}" data-slide="${i}"></button>`).join("")}</div>` : "";
-    return `
-      <div class="carousel"><div class="carousel-track">${list.map(renderFeaturedBanner).join("")}</div>${dots}</div>
-      <div class="section"><div class="section-header"><h2>Best New Apps</h2></div><div class="app-list">${data.apps.slice(0, 6).map(appRow).join("")}</div></div>
-      <div class="section"><div class="section-header"><h2>Must-Try Picks</h2></div><div class="cards-grid">${data.apps.slice(0, 4).map(appCard).join("")}</div></div>`;
-  };
-
-  const renderCategoriesTab = (selectedId = "all") => {
-    const cats = data.categories || [];
-    const apps = selectedId === "all" ? data.apps : data.apps.filter((a) => (a.category || []).includes(selectedId));
-    return `<div class="page-header"><h1>Categories</h1></div><div class="category-chips">${cats.map((c) => `<button class="category-chip${selectedId === c.id ? " active" : ""}" data-cat="${c.id}">${c.name}</button>`).join("")}</div><div class="app-list">${apps.map(appRow).join("")}</div>`;
-  };
-
-  const renderSearchTab = (q = "") => {
-    const s = q.trim().toLowerCase();
-    const list = s ? data.apps.filter((a) => [a.name, a.subtitle, a.description].some((t) => (t || "").toLowerCase().includes(s))) : data.apps.slice(0, 8);
-    return `<div class="page-header"><h1>Search</h1></div><input class="inline-search" id="inlineSearchInput" type="search" value="${q}" placeholder="Search apps..."><div class="app-list">${list.map(appRow).join("")}</div>`;
-  };
-
-  const renderSavedTab = () => {
-    const saved = getSavedIds();
-    const apps = data.apps.filter((a) => saved.includes(a.id));
-    if (!apps.length) return `<div class="empty-state"><div class="empty-state-icon">🔖</div><h3>No saved apps yet</h3><p>Open an app and tap Save.</p></div>`;
-    return `<div class="page-header"><h1>Saved</h1></div><div class="app-list">${apps.map(appRow).join("")}</div>`;
-  };
-
-  const renderAppDetail = (appId) => {
-    const app = data.apps.find((a) => a.id === appId);
-    if (!app) return `<div class="empty-state"><h3>App not found</h3></div>`;
-    const isSaved = getSavedIds().includes(app.id);
-    return `
-      <div class="app-detail">
-        <div class="app-detail-header">
-          <div class="app-detail-icon">${renderIcon(app)}</div>
-          <div style="flex:1;min-width:0">
-            <div class="app-detail-title">${app.name}</div>
-            <div class="app-detail-subtitle">${app.subtitle}</div>
-            <div class="app-detail-actions">
-              <button class="app-detail-get-btn" data-action="get" data-app="${app.id}">${getButtonLabel(app)}</button>
-              <button class="get-btn" data-action="save" data-app="${app.id}">${isSaved ? "Saved" : "Save"}</button>
-            </div>
-          </div>
-        </div>
-        <div class="app-detail-stats">
-          ${app.stars !== undefined ? `<div><div class="stat-value">${formatNumber(app.stars)}</div><div class="stat-label">Stars</div></div>` : ""}
-          <div><div class="stat-value">${app.price}</div><div class="stat-label">Price</div></div>
-          <div><div class="stat-value">${app.platform}</div><div class="stat-label">Platform</div></div>
-          <div><div class="stat-value">${app.language}</div><div class="stat-label">Language</div></div>
-        </div>
-        ${app.screenshots && app.screenshots.length ? `<div class="detail-section"><h3>Preview</h3><div class="screenshots-scroll">${app.screenshots.map((s) => `<img class="screenshot-img" src="${s}" alt="${app.name}" loading="lazy">`).join("")}</div></div>` : ""}
-        <div class="detail-section"><h3>Description</h3><p>${app.longDescription || app.description}</p></div>
-        ${app.features && app.features.length ? `<div class="detail-section"><h3>Features</h3><ul class="features-list">${app.features.map((f) => `<li>${f}</li>`).join("")}</ul></div>` : ""}
-        ${(app.brew || app.installCommand) ? `<div class="detail-section"><div class="brew-section"><div class="brew-section-title">Install Command</div><div class="brew-command" data-copy="${app.brew || app.installCommand}">$ ${app.brew || app.installCommand}</div></div></div>` : ""}
-      </div>`;
-  };
-
-  function showProfileModal() {
-    const overlay = $("#modalOverlay");
-    const modal = $("#modal");
-    const profile = getProfile();
-    const savedApps = data.apps.filter((a) => getSavedIds().includes(a.id));
-    const currentTheme = document.documentElement.getAttribute("data-theme");
-
-    modal.innerHTML = `
-      <button class="modal-close" data-action="close-modal">✕</button>
-      <h3>Profile</h3>
-      <p>Local preferences & saved apps.</p>
-      <input class="modal-input" id="profileNameInput" value="${profile.name}" placeholder="Name">
-      <input class="modal-input" id="profileHandleInput" value="${profile.handle}" placeholder="@handle">
-      <div class="brew-section-title">Saved Apps (${savedApps.length})</div>
-      <div class="saved-chip-list">${savedApps.length ? savedApps.map((a) => `<span class="saved-chip" data-open-saved="${a.id}">${a.name}</span>`).join("") : `<span style="font-size:12px;color:var(--text-tertiary)">None yet</span>`}</div>
-      <div class="modal-actions">
-        <button class="btn-secondary" id="toggleThemeModalBtn">${currentTheme === "dark" ? "Light Theme" : "Dark Theme"}</button>
-        <button class="btn-primary" id="saveProfileBtn">Save</button>
-      </div>
-    `;
-
-    overlay.style.display = "flex";
-    requestAnimationFrame(() => overlay.classList.add("visible"));
-
-    $("#toggleThemeModalBtn").onclick = () => {
-      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      localStorage.setItem("theme", next);
-      showProfileModal();
-    };
-
-    $("#saveProfileBtn").onclick = () => {
-      setProfile({ name: ($("#profileNameInput").value || "Member").trim(), handle: ($("#profileHandleInput").value || "@user").trim() });
-      showToast();
-      closeModal();
-    };
-
-    $$("[data-open-saved]", modal).forEach((chip) => {
-      chip.onclick = () => { closeModal(); navigate("discover", chip.dataset.openSaved); };
-    });
-
-    overlay.onclick = (e) => { if (e.target === overlay || e.target.closest("[data-action='close-modal']")) closeModal(); };
-  }
-
-  function showActionModal(app) {
-    const overlay = $("#modalOverlay");
-    const modal = $("#modal");
-    const cmd = app.brew || app.installCommand;
-    const url = isPaidApp(app) ? getBuyUrl(app) : (app.downloadUrl || app.homepage || app.github);
-
-    modal.innerHTML = `
-      <button class="modal-close" data-action="close-modal">✕</button>
-      <div class="modal-icon">${renderIcon(app)}</div>
-      <h3>${app.name}</h3>
-      <p>${app.subtitle}</p>
-      ${cmd ? `<div class="modal-brew-command" data-copy="${cmd}">$ ${cmd}</div>` : ""}
-      <div class="modal-actions">
-        ${cmd ? `<button class="btn-primary" data-copy="${cmd}">Copy</button>` : ""}
-        <a class="btn-secondary" href="${url}" target="_blank" rel="noopener">${isPaidApp(app) ? app.price : "Open"}</a>
-      </div>
-    `;
-
-    overlay.style.display = "flex";
-    requestAnimationFrame(() => overlay.classList.add("visible"));
-    overlay.onclick = (e) => {
-      if (e.target === overlay || e.target.closest("[data-action='close-modal']")) closeModal();
-      const copyEl = e.target.closest("[data-copy]");
-      if (copyEl) navigator.clipboard?.writeText(copyEl.dataset.copy).then(showToast);
-    };
-  }
-
-  function closeModal() {
-    const overlay = $("#modalOverlay");
-    overlay.classList.remove("visible");
-    setTimeout(() => { overlay.style.display = "none"; }, 250);
-  }
-
-  function showToast() {
-    const t = $("#brewToast");
-    t.classList.add("visible");
-    setTimeout(() => t.classList.remove("visible"), 1600);
-  }
-
-  function syncToolbar() {
-    $$(".toolbar-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === currentTab));
-    $("#topBarTitle").textContent = currentApp ? (data.apps.find((a) => a.id === currentApp)?.name || "App") : (data.store?.name || "Appétit");
-    $("#mobileBackBtn").classList.toggle("hidden", !currentApp);
-  }
-
-  function bindCarousel() {
-    const track = $(".carousel-track");
-    if (!track) return;
-    const slides = $$(".featured-banner", track);
-    const dots = $$(".carousel-dot");
-    if (slides.length <= 1) return;
-    let idx = 0;
-    const go = (i) => {
-      idx = ((i % slides.length) + slides.length) % slides.length;
-      track.style.transform = `translateX(-${idx * 100}%)`;
-      dots.forEach((d, j) => d.classList.toggle("active", j === idx));
-    };
-    dots.forEach((d) => d.addEventListener("click", (e) => { e.stopPropagation(); go(+d.dataset.slide); }));
-    carouselTimer = setInterval(() => go(idx + 1), 5000);
-  }
-
-  function bindContentEvents() {
-    $$("[data-app]").forEach((el) => el.addEventListener("click", (e) => {
-      if (e.target.closest("[data-action='get']") || e.target.closest("[data-action='save']") || e.target.closest("a")) return;
-      navigate(currentView, el.dataset.app);
-    }));
-    $$("[data-action='get']").forEach((btn) => btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const app = data.apps.find((a) => a.id === btn.dataset.app);
-      if (app) showActionModal(app);
-    }));
-    $$("[data-action='save']").forEach((btn) => btn.addEventListener("click", () => {
-      toggleSaved(btn.dataset.app);
-      showToast();
-      navigate(currentView, currentApp, true);
-    }));
-    $$("[data-copy]").forEach((el) => el.addEventListener("click", () => navigator.clipboard?.writeText(el.dataset.copy).then(showToast)));
-    $$(".category-chip").forEach((chip) => chip.addEventListener("click", () => {
-      $("#contentScroll").innerHTML = renderCategoriesTab(chip.dataset.cat);
-      bindContentEvents();
-    }));
-    const inlineInput = $("#inlineSearchInput");
-    if (inlineInput) inlineInput.addEventListener("input", () => {
-      const val = inlineInput.value, pos = inlineInput.selectionStart;
-      $("#contentScroll").innerHTML = renderSearchTab(val);
-      bindContentEvents();
-      const next = $("#inlineSearchInput");
-      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
-    });
-    bindCarousel();
-  }
-
-  function navigate(view, appId = null, fromHash = false) {
-    if (carouselTimer) { clearInterval(carouselTimer); carouselTimer = null; }
-    const scroll = $("#contentScroll");
-    scroll.scrollTop = 0;
-    currentView = view || "discover";
-    currentApp = appId || null;
-
-    if (currentApp) scroll.innerHTML = renderAppDetail(currentApp);
-    else if (currentView === "categories") { currentTab = "categories"; scroll.innerHTML = renderCategoriesTab("all"); }
-    else if (currentView === "search") { currentTab = "search"; scroll.innerHTML = renderSearchTab(""); }
-    else if (currentView === "saved") { currentTab = "saved"; scroll.innerHTML = renderSavedTab(); }
-    else if (currentView === "discover") { currentTab = "discover"; scroll.innerHTML = renderDiscover(); }
-    else { currentTab = "categories"; scroll.innerHTML = renderCategoriesTab(currentView); }
-
-    if (!fromHash) {
-      suppressHash = true;
-      location.hash = currentApp ? `#/${currentView}/${currentApp}` : `#/${currentView}`;
-      suppressHash = false;
+{
+  "store": {
+    "name": "AppVerse",
+    "developer": "AppVerse Community",
+    "tagline": "Discover apps. Explore more.",
+    "url": "#"
+  },
+  "featured": [
+    {
+      "id": "newpipe",
+      "headline": "EDITOR'S PICK",
+      "title": "A better way to explore video.",
+      "subtitle": "Pengalaman media ringan yang mengutamakan privasi.",
+      "image": "https://images.unsplash.com/photo-1492619375914-88005aa9e8fb?auto=format&fit=crop&w=1400&q=85"
+    },
+    {
+      "id": "localsend",
+      "headline": "WORK SMARTER",
+      "title": "Your devices, connected.",
+      "subtitle": "Kirim file lintas perangkat melalui jaringan lokal."
     }
-    buildSidebar();
-    syncToolbar();
-    bindContentEvents();
-  }
-
-  async function init() {
-    try {
-      const resp = await fetch("apps.json?v=" + Math.floor(Date.now() / 300000));
-      data = await resp.json();
-    } catch {
-      $("#contentScroll").innerHTML = `<div class="empty-state"><div class="empty-state-icon">⚠️</div><h3>Failed to load apps.json</h3></div>`;
-      return;
+  ],
+  "categories": [
+    {
+      "id": "video",
+      "name": "Video"
+    },
+    {
+      "id": "foto",
+      "name": "Foto"
+    },
+    {
+      "id": "sosmed",
+      "name": "Sosmed"
+    },
+    {
+      "id": "game",
+      "name": "Game"
+    },
+    {
+      "id": "tools",
+      "name": "Tools"
     }
-    syncProfileUI();
-    $("#sidebarNav").addEventListener("click", (e) => {
-      const item = e.target.closest(".nav-item");
-      if (!item) return;
-      navigate(item.dataset.view);
-      $("#sidebar").classList.remove("open");
-      $("#sidebarOverlay").classList.remove("open");
-    });
-    $("#sidebarOverlay").addEventListener("click", () => {
-      $("#sidebar").classList.remove("open");
-      $("#sidebarOverlay").classList.remove("open");
-    });
-    $("#mobileBackBtn").addEventListener("click", () => navigate(currentView));
-    $("#profileBtn").addEventListener("click", showProfileModal);
-    $$(".toolbar-btn").forEach((btn) => btn.addEventListener("click", () => navigate(btn.dataset.tab)));
-    window.addEventListener("hashchange", () => {
-      if (suppressHash) return;
-      const parts = location.hash.replace(/^#\/?/, "").split("/");
-      navigate(parts[0] || "discover", parts[1] || null, true);
-    });
-    const parts = location.hash.replace(/^#\/?/, "").split("/");
-    navigate(parts[0] || "discover", parts[1] || null, true);
-  }
-
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
-})();
+  ],
+  "apps": [
+    {
+      "id": "newpipe",
+      "name": "NewPipe",
+      "subtitle": "Pemutar video ringan dan privat",
+      "description": "Klien video open-source yang ringan dan berfokus pada privasi.",
+      "longDescription": "NewPipe adalah pemutar media Android open-source yang dirancang agar ringan dan tidak bergantung pada Google Play Services.",
+      "icon": "https://cdn.simpleicons.org/youtube/FF0033",
+      "iconEmoji": "▶️",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "14%",
+        "bgColor": "#fff",
+        "borderRadius": "22%"
+      },
+      "category": [
+        "video"
+      ],
+      "platform": "Android",
+      "price": "Free",
+      "downloadUrl": "https://github.com/TeamNewPipe/NewPipe/releases/latest",
+      "homepage": "https://newpipe.net/",
+      "developer": "Team NewPipe",
+      "rating": "4.8",
+      "size": "~20 MB",
+      "version": "Latest",
+      "releaseDate": "Rolling release",
+      "requirements": "Android 5.0+",
+      "features": [
+        "Open-source",
+        "Pemutaran latar belakang",
+        "Antarmuka ringan",
+        "Tidak membutuhkan Google Play Services"
+      ],
+      "screenshots": [
+        "https://newpipe.net/img/screenshots/1.png",
+        "https://newpipe.net/img/screenshots/2.png"
+      ]
+    },
+    {
+      "id": "revanced-manager",
+      "name": "ReVanced Manager",
+      "subtitle": "Patch aplikasi Android secara mandiri",
+      "description": "Manajer patch komunitas untuk aplikasi yang didukung.",
+      "longDescription": "ReVanced Manager merupakan alat komunitas untuk menerapkan patch pada aplikasi yang kompatibel. Gunakan dokumentasi dan halaman rilis resmi proyek.",
+      "icon": "https://cdn.simpleicons.org/revanced/9B59B6",
+      "iconEmoji": "🧩",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "12%",
+        "bgColor": "#17121f"
+      },
+      "category": [
+        "video",
+        "tools"
+      ],
+      "platform": "Android",
+      "price": "Free",
+      "downloadUrl": "https://github.com/ReVanced/revanced-manager/releases/latest",
+      "homepage": "https://revanced.app/",
+      "developer": "ReVanced Team",
+      "rating": "4.7",
+      "size": "~15 MB",
+      "version": "Latest",
+      "releaseDate": "Rolling release",
+      "requirements": "Android 8.0+",
+      "features": [
+        "Patch manager open-source",
+        "Pilihan patch modular",
+        "Konfigurasi yang dapat ditinjau"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "seal",
+      "name": "Seal",
+      "subtitle": "Antarmuka unduhan media yt-dlp",
+      "description": "Aplikasi Android open-source untuk yt-dlp.",
+      "longDescription": "Seal menyediakan antarmuka Android untuk yt-dlp dengan pilihan format dan antrean unduhan. Patuhi hak cipta serta ketentuan layanan sumber media.",
+      "icon": "https://cdn.simpleicons.org/youtubedl/8A2BE2",
+      "iconEmoji": "⬇️",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "16%",
+        "bgColor": "#201b2b"
+      },
+      "category": [
+        "video",
+        "tools"
+      ],
+      "platform": "Android",
+      "price": "Free",
+      "downloadUrl": "https://github.com/JunkFood02/Seal/releases/latest",
+      "developer": "JunkFood02",
+      "rating": "4.8",
+      "size": "~25 MB",
+      "version": "Latest",
+      "releaseDate": "Rolling release",
+      "requirements": "Android 5.0+",
+      "features": [
+        "Antarmuka yt-dlp",
+        "Antrean unduhan",
+        "Pilihan format"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "image-toolbox",
+      "name": "Image Toolbox",
+      "subtitle": "Editor foto dan pengolah gambar",
+      "description": "Perangkat serbaguna untuk mengedit, mengubah ukuran, dan mengelola gambar.",
+      "longDescription": "Image Toolbox adalah aplikasi open-source untuk pemrosesan gambar, konversi, kompresi, dan pengelolaan metadata.",
+      "icon": "https://cdn.simpleicons.org/photos/31A8FF",
+      "iconEmoji": "🖼️",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "16%",
+        "bgColor": "#17233a"
+      },
+      "category": [
+        "foto",
+        "tools"
+      ],
+      "platform": "Android",
+      "price": "Free",
+      "downloadUrl": "https://github.com/T8RIN/ImageToolbox/releases/latest",
+      "developer": "T8RIN",
+      "rating": "4.7",
+      "size": "~30 MB",
+      "version": "Latest",
+      "requirements": "Android 8.0+",
+      "features": [
+        "Resize dan crop",
+        "Konversi format",
+        "Kompresi gambar",
+        "Batch processing"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "fossify-gallery",
+      "name": "Fossify Gallery",
+      "subtitle": "Galeri foto offline dan privat",
+      "description": "Galeri foto open-source tanpa iklan.",
+      "longDescription": "Galeri lokal untuk mengelola foto dan video di perangkat, album, serta fitur dasar penyuntingan.",
+      "icon": "https://cdn.simpleicons.org/googlephotos/4285F4",
+      "iconEmoji": "🌄",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "17%",
+        "bgColor": "#17243a"
+      },
+      "category": [
+        "foto"
+      ],
+      "platform": "Android",
+      "price": "Free",
+      "downloadUrl": "https://github.com/FossifyOrg/Gallery/releases/latest",
+      "developer": "Fossify",
+      "rating": "4.6",
+      "size": "~12 MB",
+      "version": "Latest",
+      "requirements": "Android 8.0+",
+      "features": [
+        "Offline",
+        "Tanpa iklan",
+        "Album dan favorit"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "pixelfed",
+      "name": "Pixelfed",
+      "subtitle": "Berbagi foto di jejaring sosial terbuka",
+      "description": "Platform sosial foto terdesentralisasi.",
+      "longDescription": "Pixelfed merupakan platform berbagi foto berbasis ActivityPub yang menghubungkan komunitas dan server independen.",
+      "icon": "https://cdn.simpleicons.org/pixelfed/6364FF",
+      "iconEmoji": "◎",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "15%",
+        "bgColor": "#fff"
+      },
+      "category": [
+        "sosmed",
+        "foto"
+      ],
+      "platform": "Android / Web",
+      "price": "Free",
+      "downloadUrl": "https://github.com/pixelfed/pixelfed/releases/latest",
+      "homepage": "https://pixelfed.org/",
+      "developer": "Pixelfed",
+      "rating": "4.5",
+      "size": "Varies",
+      "version": "Latest",
+      "requirements": "Browser modern atau klien kompatibel",
+      "features": [
+        "Berbagi foto",
+        "ActivityPub",
+        "Feed komunitas"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "tusky",
+      "name": "Tusky",
+      "subtitle": "Klien Mastodon yang ringan",
+      "description": "Aplikasi jejaring sosial open-source untuk Mastodon.",
+      "longDescription": "Tusky adalah klien Mastodon Android dengan timeline, notifikasi, daftar, dan dukungan beberapa akun.",
+      "icon": "https://cdn.simpleicons.org/mastodon/6364FF",
+      "iconEmoji": "🐘",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "16%",
+        "bgColor": "#eef1ff"
+      },
+      "category": [
+        "sosmed"
+      ],
+      "platform": "Android",
+      "price": "Free",
+      "downloadUrl": "https://github.com/tuskyapp/Tusky/releases/latest",
+      "homepage": "https://tusky.app/",
+      "developer": "Tusky Team",
+      "rating": "4.6",
+      "size": "~12 MB",
+      "version": "Latest",
+      "requirements": "Android 6.0+",
+      "features": [
+        "Timeline dan notifikasi",
+        "Banyak akun",
+        "Media dan polling"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "mindustry",
+      "name": "Mindustry",
+      "subtitle": "Strategi tower defense dan produksi",
+      "description": "Game strategi open-source dengan pembangunan basis dan rantai produksi.",
+      "longDescription": "Mindustry menggabungkan tower defense, strategi, dan manajemen sumber daya dengan mode campaign dan sandbox.",
+      "icon": "https://cdn.simpleicons.org/steam/FFFFFF",
+      "iconEmoji": "⚙️",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "18%",
+        "bgColor": "#27313a"
+      },
+      "category": [
+        "game"
+      ],
+      "platform": "Android / PC",
+      "price": "Free",
+      "downloadUrl": "https://github.com/Anuken/Mindustry/releases/latest",
+      "homepage": "https://mindustrygame.github.io/",
+      "developer": "Anuken",
+      "rating": "4.8",
+      "size": "~100 MB",
+      "version": "Latest",
+      "requirements": "Android 4.4+",
+      "features": [
+        "Tower defense",
+        "Produksi sumber daya",
+        "Campaign dan sandbox"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "shattered-pixel-dungeon",
+      "name": "Shattered Pixel Dungeon",
+      "subtitle": "Roguelike dungeon crawler",
+      "description": "Game roguelike open-source dengan level dan tantangan dinamis.",
+      "longDescription": "Game roguelike berbasis giliran dengan dungeon, item, dan tantangan yang berbeda di setiap permainan.",
+      "icon": "https://cdn.simpleicons.org/dungeonsanddragons/ED1C24",
+      "iconEmoji": "🗡️",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "15%",
+        "bgColor": "#28221c"
+      },
+      "category": [
+        "game"
+      ],
+      "platform": "Android",
+      "price": "Free",
+      "downloadUrl": "https://github.com/00-Evan/shattered-pixel-dungeon/releases/latest",
+      "homepage": "https://shatteredpixel.com/",
+      "developer": "Evan Debenham",
+      "rating": "4.8",
+      "size": "~20 MB",
+      "version": "Latest",
+      "requirements": "Android 4.4+",
+      "features": [
+        "Turn-based roguelike",
+        "Banyak kelas dan item",
+        "Dungeon dinamis"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "localsend",
+      "name": "LocalSend",
+      "subtitle": "Kirim file lintas perangkat",
+      "description": "Berbagi file melalui jaringan lokal tanpa server cloud.",
+      "longDescription": "LocalSend memungkinkan pengiriman file ke perangkat lain melalui jaringan lokal. Aplikasi ini lintas platform dan tidak membutuhkan akun.",
+      "icon": "https://cdn.simpleicons.org/localsend/3D9A5D",
+      "iconEmoji": "↗️",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "16%",
+        "bgColor": "#e8f5ed"
+      },
+      "category": [
+        "tools"
+      ],
+      "platform": "Android / iOS / Desktop",
+      "price": "Free",
+      "downloadUrl": "https://github.com/localsend/localsend/releases/latest",
+      "homepage": "https://localsend.org/",
+      "developer": "LocalSend",
+      "rating": "4.9",
+      "size": "~20 MB",
+      "version": "Latest",
+      "requirements": "Android 5.0+",
+      "features": [
+        "Transfer jaringan lokal",
+        "Tanpa akun",
+        "Lintas platform"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "obtainium",
+      "name": "Obtainium",
+      "subtitle": "Kelola pembaruan dari sumber aplikasi",
+      "description": "Pengelola aplikasi Android yang memantau rilis dari repositori sumber.",
+      "longDescription": "Obtainium membantu pengguna menemukan dan memperbarui aplikasi langsung dari halaman rilis sumber pengembang. Periksa sumber dan izin sebelum memasang paket.",
+      "icon": "https://cdn.simpleicons.org/github/FFFFFF",
+      "iconEmoji": "📦",
+      "iconStyle": {
+        "objectFit": "contain",
+        "padding": "17%",
+        "bgColor": "#24292f"
+      },
+      "category": [
+        "tools"
+      ],
+      "platform": "Android",
+      "price": "Free",
+      "downloadUrl": "https://github.com/ImranR98/Obtainium/releases/latest",
+      "developer": "Imran R.",
+      "rating": "4.7",
+      "size": "~10 MB",
+      "version": "Latest",
+      "requirements": "Android 6.0+",
+      "features": [
+        "Pantau rilis aplikasi",
+        "Pembaruan langsung dari sumber",
+        "Sumber repositori pilihan"
+      ],
+      "screenshots": []
+    }
+  ]
+}
